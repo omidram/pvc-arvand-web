@@ -20,7 +20,7 @@ import { formatDate } from "@/lib/utils";
 import { useCalendar } from "@/lib/calendar/context";
 import { gregorianToJalali } from "@/lib/calendar/jalali";
 import { DateInput } from "@/components/ui/date-input";
-import { formatElectrolyzer } from "@/lib/plant-topology";
+import { formatElectrolyzer, isAuxPlantPart } from "@/lib/plant-topology";
 import { ElectrolyzerCombo } from "@/components/ui/electrolyzer-combo";
 import { appAlert, appConfirm } from "@/lib/dialog";
 import { monthStartIso, recentMonthOptions, todayIsoLocal } from "@/lib/date-range";
@@ -126,6 +126,8 @@ function ShutdownMenu() {
           <div className="mb-2 text-[12px] font-bold">{t("menus.input")}</div>
           <div className="access-sunken flex w-[220px] flex-col gap-2">
             <AccessBtn href="/shutdowns?form=list">{t("menus.shutdownList")}</AccessBtn>
+            <AccessBtn href="/shutdowns?form=list&part=320">{t("shutdowns.part320")}</AccessBtn>
+            <AccessBtn href="/shutdowns?form=list&part=370">{t("shutdowns.part370")}</AccessBtn>
             <AccessBtn href="/shutdowns?form=open">{t("shutdowns.openList")}</AccessBtn>
             <AccessBtn href="/shutdowns?form=reasons">{t("menus.shutdownReasons")}</AccessBtn>
             <AccessBtn href="/shutdowns?form=categories">{t("menus.shutdownCategories")}</AccessBtn>
@@ -203,16 +205,115 @@ function ComboInput({
   );
 }
 
+function ShutdownEntry({
+  title,
+  fixedPart,
+  value,
+  onChange,
+  typeOptions,
+  codeOptions,
+  causeOptions,
+  categoryOptions,
+  onCode,
+  onCause,
+  error,
+  pending,
+  onClose,
+  onSave,
+}: {
+  title: string;
+  fixedPart?: string;
+  value: Partial<Shutdown>;
+  onChange: (next: Partial<Shutdown> | ((prev: Partial<Shutdown>) => Partial<Shutdown>)) => void;
+  typeOptions: string[];
+  codeOptions: string[];
+  causeOptions: string[];
+  categoryOptions: string[];
+  onCode: (code: string) => void;
+  onCause: (cause: string) => void;
+  error: string | null;
+  pending: boolean;
+  onClose: () => void;
+  onSave: () => void;
+}) {
+  const { t } = useI18n();
+  const set = (patch: Partial<Shutdown>) => onChange((prev) => ({ ...prev, ...patch }));
+  return (
+    <div className="sd-entry-back" role="presentation" onClick={onClose}>
+      <div className="sd-entry" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+        <h3>{title}</h3>
+        <p className="sd-entry-note">{fixedPart ? t("shutdowns.partNote", { part: fixedPart }) : t("shutdowns.entryNote")}</p>
+        <label>
+          <span>{t("menus.partOfPlant")}</span>
+          {fixedPart ? (
+            <input value={fixedPart} readOnly />
+          ) : (
+            <ElectrolyzerCombo
+              cellRoomOnly
+              plainOptions={PLANT_SCOPES}
+              value={plantPartValue(value.plant_part)}
+              onChange={(v) => set({ plant_part: plantPartValue(v) || null })}
+            />
+          )}
+        </label>
+        <label>
+          <span>{t("fields.shutdownTime")}</span>
+          <DateInput type="datetime-local" value={toLocalInput(value.shutdown_time)} onChange={(e) => set({ shutdown_time: toApiDateTime(e.target.value) })} />
+        </label>
+        <label>
+          <span>{t("fields.startupTime")}</span>
+          <DateInput type="datetime-local" value={toLocalInput(value.startup_time)} onChange={(e) => set({ startup_time: toApiDateTime(e.target.value) })} />
+        </label>
+        <label>
+          <span>{t("fields.shutdownType")}</span>
+          <ComboInput listId="sd-entry-type" options={typeOptions} value={value.shutdown_type || ""} onChange={(v) => set({ shutdown_type: v || null })} />
+        </label>
+        <label>
+          <span>{t("fields.code")}</span>
+          <ComboInput listId="sd-entry-code" options={codeOptions} value={value.code || ""} onChange={onCode} />
+        </label>
+        <label>
+          <span>{t("fields.reason")}</span>
+          <ComboInput listId="sd-entry-cause" options={causeOptions} value={value.cause || ""} onChange={onCause} />
+        </label>
+        <label>
+          <span>{t("fields.kaBeforeTrip")}</span>
+          <input type="number" step="0.01" value={value.ka_before_trip ?? ""} onChange={(e) => set({ ka_before_trip: e.target.value === "" ? null : Number(e.target.value) })} />
+        </label>
+        <label>
+          <span>{t("fields.kaAfterTrip")}</span>
+          <input type="number" step="0.01" value={value.ka_after_trip ?? ""} onChange={(e) => set({ ka_after_trip: e.target.value === "" ? null : Number(e.target.value) })} />
+        </label>
+        <label className="sd-entry-wide">
+          <span>{t("menus.category")}</span>
+          <ComboInput listId="sd-entry-cat" options={categoryOptions} value={value.category || ""} onChange={(v) => set({ category: v || null })} />
+        </label>
+        <label className="sd-entry-wide">
+          <span>{t("fields.remarks")}</span>
+          <input value={value.remarks || ""} onChange={(e) => set({ remarks: e.target.value || null })} />
+        </label>
+        {error ? <p className="sd-entry-error">{error}</p> : null}
+        <div className="sd-entry-actions">
+          <button type="button" className="access-btn" onClick={onClose}>{t("common.cancel")}</button>
+          <button type="button" className="access-btn" disabled={pending} onClick={onSave}>{t("common.save")}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ShutdownListForm({
   dateFrom,
   dateTo,
   showPeriodFilter,
   openOnly,
+  fixedPart,
 }: {
   dateFrom?: string;
   dateTo?: string;
   showPeriodFilter?: boolean;
   openOnly?: boolean;
+  fixedPart?: string;
 }) {
   const { t, locale } = useI18n();
   const { isShamsi } = useCalendar();
@@ -228,6 +329,7 @@ function ShutdownListForm({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<Partial<Shutdown>>({});
   const [query, setQuery] = useState("");
+  const [formMode, setFormMode] = useState<null | "new" | number>(null);
   const listScrollRef = useRef<HTMLDivElement>(null);
   const months = useMemo(() => recentMonthOptions(isShamsi, locale === "fa"), [isShamsi, locale]);
   const monthKey = months.find((month) => month.from === from && month.to === to)?.key || "";
@@ -292,16 +394,23 @@ function ShutdownListForm({
     return Array.from(new Set([...named, ...used]));
   }, [typesQuery.data, rows]);
 
+  const scoped = useMemo(() => {
+    return rows.filter((row) => {
+      const part = plantPartValue(row.plant_part);
+      if (fixedPart) return part === fixedPart;
+      return !isAuxPlantPart(part);
+    });
+  }, [rows, fixedPart]);
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter((r) =>
+    if (!q) return scoped;
+    return scoped.filter((r) =>
       [r.nr, r.plant_part, r.code, r.cause, r.category, r.shutdown_type, r.remarks, r.shutdown_time, r.startup_time, r.ka_before_trip]
         .join(" ")
         .toLowerCase()
         .includes(q)
     );
-  }, [rows, query]);
+  }, [scoped, query]);
   const sheetCols = useMemo(
     () => [
       { key: "nr", filterText: (r: Shutdown) => String(r.nr) },
@@ -448,6 +557,7 @@ function ShutdownListForm({
         onSuccess: () => {
           setDraft({});
           setActive(null);
+          setFormMode(null);
           // The new trip must stay visible: widen the date filter when it falls outside it.
           if (from && day < from) setFrom(day);
           if (to && day > to) setTo(day);
@@ -459,7 +569,15 @@ function ShutdownListForm({
 
   return (
     <AccessHub helpKey="shutdowns"
-      title={showPeriodFilter ? t("shutdowns.periodTitle") : openOnly ? t("shutdowns.openList") : t("menus.shutdownList")}
+      title={
+        showPeriodFilter
+          ? t("shutdowns.periodTitle")
+          : fixedPart
+            ? t("shutdowns.partTitle", { part: fixedPart })
+            : openOnly
+              ? t("shutdowns.openList")
+              : t("menus.shutdownList")
+      }
       titleBlue
       backHref="/shutdowns"
       backLabel={t("mainMenu.shutDown")}
@@ -475,10 +593,9 @@ function ShutdownListForm({
           {editable ? (
             <AccessBtn
               onClick={() => {
-                setActive("new");
-                setEditing(null);
-                setDraft({ shutdown_time: nowLocalApi() });
-                listScrollRef.current?.scrollTo({ top: 0 });
+                setSaveError(null);
+                setDraft({ shutdown_time: nowLocalApi(), plant_part: fixedPart || null });
+                setFormMode("new");
               }}
             >
               + {t("menus.shutdownList")}
@@ -644,7 +761,8 @@ function ShutdownListForm({
                     <ElectrolyzerCombo
                       variant="access"
                       className="w-full min-w-[4rem]"
-                      plainOptions={PLANT_SCOPES}
+                      cellRoomOnly
+                      plainOptions={fixedPart ? [fixedPart] : PLANT_SCOPES}
                       value={plantPartValue(draft.plant_part)}
                       onChange={(v) => setDraft((d) => ({ ...d, plant_part: plantPartValue(v) || null }))}
                     />
@@ -799,7 +917,8 @@ function ShutdownListForm({
                       <ElectrolyzerCombo
                         variant="access"
                         className="w-full min-w-[4rem]"
-                        plainOptions={PLANT_SCOPES}
+                        cellRoomOnly={!isAuxPlantPart(src.plant_part)}
+                        plainOptions={isAuxPlantPart(src.plant_part) ? [plantPartValue(src.plant_part)] : PLANT_SCOPES}
                         value={plantPartValue(src.plant_part)}
                         onChange={(v) => setEditDraft((d) => ({ ...d, plant_part: plantPartValue(v) || null }))}
                       />
@@ -960,9 +1079,10 @@ function ShutdownListForm({
                         type="button"
                         className="access-btn text-[11px]"
                         onClick={() => {
-                          setEditing(row.nr);
+                          setSaveError(null);
                           setEditDraft({ ...row });
                           setActive(row.nr);
+                          setFormMode(row.nr);
                         }}
                       >
                         {t("common.edit")}
@@ -986,7 +1106,34 @@ function ShutdownListForm({
         </table>
       </div>
       {listQuery.isError ? <div className="mt-2 text-[12px] text-red-800">{(listQuery.error as Error).message}</div> : null}
-      {saveError ? <div className="mt-2 text-[12px] font-bold text-red-800">{saveError}</div> : null}
+      {saveError && formMode == null ? <div className="mt-2 text-[12px] font-bold text-red-800">{saveError}</div> : null}
+      {formMode != null ? (
+        <ShutdownEntry
+          title={formMode === "new" ? t("shutdowns.entryTitle") : t("shutdowns.entryEdit", { nr: formMode })}
+          fixedPart={fixedPart}
+          value={formMode === "new" ? draft : editDraft}
+          onChange={formMode === "new" ? setDraft : setEditDraft}
+          typeOptions={typeOptions}
+          codeOptions={codeOptions}
+          causeOptions={causeOptions}
+          categoryOptions={categoryOptions}
+          onCode={(code) => applyCode(null, code, formMode === "new")}
+          onCause={(cause) => applyCause(null, cause, formMode === "new")}
+          error={saveError}
+          pending={createMutation.isPending || updateMutation.isPending}
+          onClose={() => {
+            setFormMode(null);
+            setSaveError(null);
+          }}
+          onSave={() => {
+            if (formMode === "new") createNew();
+            else {
+              const row = rows.find((item) => item.nr === formMode);
+              if (row) saveRow({ ...row, ...editDraft } as Shutdown, editDraft, () => setFormMode(null));
+            }
+          }}
+        />
+      ) : null}
     </AccessHub>
   );
 }
@@ -1398,16 +1545,18 @@ function ShutdownsInner() {
   const { t } = useI18n();
   const searchParams = useSearchParams();
   const form = searchParams.get("form");
+  const part = searchParams.get("part");
+  const fixedPart = part === "320" || part === "370" ? part : undefined;
   if (!form) return <ShutdownMenu />;
   if (form === "reasons") return <ReasonsForm />;
   if (form === "trip-causes") return <TripCausesForm />;
   if (form === "categories") return <CategoriesForm />;
   if (form === "period") return <ShutdownListForm showPeriodFilter />;
-  if (form === "open") return <ShutdownListForm openOnly />;
+  if (form === "open") return <ShutdownListForm openOnly fixedPart={fixedPart} />;
   if (form === "summary-reason") return <SummaryForm groupBy="reason" title={t("shutdowns.summaryReasonTitle")} />;
   if (form === "summary-category") return <SummaryForm groupBy="category" title={t("shutdowns.summaryCategoryTitle")} />;
   if (form === "summary-trip") return <SummaryForm groupBy="cause" title={t("shutdowns.summaryTripTitle")} />;
-  return <ShutdownListForm />;
+  return <ShutdownListForm fixedPart={fixedPart} />;
 }
 
 export default function ShutdownsPage() {

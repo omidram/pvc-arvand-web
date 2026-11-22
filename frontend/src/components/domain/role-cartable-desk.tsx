@@ -431,6 +431,9 @@ function GroupSnapshot({
           {step("await_shutdown", t("wf.desk.awaitShutdown"), num(snap, "await_shutdown") ? "late" : "neutral", Power)}
         </div>
         <div className="rcd-links">
+          <QuickLink href="/shutdowns?form=open" icon={Power}>
+            {t("shutdowns.openList")}
+          </QuickLink>
           <QuickLink href="/element-dashboard?tab=requests" icon={Inbox}>
             {t("wf.desk.linkCellRequests")}
           </QuickLink>

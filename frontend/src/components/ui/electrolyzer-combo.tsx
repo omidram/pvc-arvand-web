@@ -7,6 +7,7 @@ import {
   compareElectrolyzers,
   formatElectrolyzer,
   allElectrolyzers,
+  isAuxPlantPart,
   isValidElectrolyzerName,
 } from "@/lib/plant-topology";
 import type { FieldDef } from "@/components/ui/resource-form";
@@ -59,6 +60,8 @@ type ElectrolyzerComboProps = {
   extraOptions?: readonly string[];
   /** Non-electrolyzer choices listed after the electrolyzers and kept exactly as written (e.g. Train1). */
   plainOptions?: readonly string[];
+  /** Only A1–M2. Drops side units such as 320 and 370 that live in the electrolyzer table. */
+  cellRoomOnly?: boolean;
   id?: string;
   "aria-label"?: string;
 };
@@ -78,19 +81,22 @@ export function ElectrolyzerCombo({
   variant = "default",
   extraOptions,
   plainOptions,
+  cellRoomOnly,
   id,
   "aria-label": ariaLabel,
 }: ElectrolyzerComboProps) {
   const autoId = useId();
   const selectId = id || `electrolyzer-${autoId.replace(/:/g, "")}`;
-  const names = useElectrolyzerNames(extraOptions);
+  const names = useElectrolyzerNames(cellRoomOnly ? undefined : extraOptions);
+  const room = useMemo(() => (cellRoomOnly ? new Set(allElectrolyzers()) : null), [cellRoomOnly]);
   const plain = useMemo(() => plainOptions ?? [], [plainOptions]);
   const display = plain.includes(value) ? value : formatElectrolyzer(value) || value;
   const options = useMemo(() => {
-    const all = [...names, ...plain];
-    if (display && !all.includes(display)) return [...all, display];
+    const listed = room ? names.filter((name) => room.has(name)) : names;
+    const all = [...listed, ...plain];
+    if (display && !all.includes(display) && !(room && isAuxPlantPart(display))) return [...all, display];
     return all;
-  }, [names, plain, display]);
+  }, [names, plain, display, room]);
 
   return (
     <select

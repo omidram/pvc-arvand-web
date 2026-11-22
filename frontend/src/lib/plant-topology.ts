@@ -24,6 +24,13 @@ export function electrolyzerName(train: TrainId, letter: string): string {
   return `${letter.toUpperCase()}${train}`;
 }
 
+/** Side units. They are not cell-room electrolyzers and get their own shutdown entry. */
+export const AUX_PLANT_PARTS = ["320", "370"] as const;
+
+export function isAuxPlantPart(value: string | null | undefined): boolean {
+  return (AUX_PLANT_PARTS as readonly string[]).includes((value || "").trim());
+}
+
 /** Full cell-room list (24): A1–M1 and A2–M2 (no I). */
 export function allElectrolyzers(): string[] {
   return TRAIN_LETTERS.flatMap((letter) => [`${letter}1`, `${letter}2`]);
