@@ -14,9 +14,10 @@ import { useI18n } from "@/lib/i18n/context";
 import { formatDateTime, formatDisplayedDate, formatNumber } from "@/lib/utils";
 import { ElementReportGuideButton } from "./element-report-guide";
 import { MembraneUsedModal } from "./membrane-stock-panel";
-import { STAGE_FLOW, STAGE_TONE } from "./element-dashboard-ui";
+import { STAGE_TONE } from "./element-dashboard-ui";
 
-const REPORT_STAGES: ElementStage[] = ["decommissioned", "awaiting_disassembly", "awaiting_qc", "ready"];
+const REPORT_BEFORE: ElementStage[] = ["decommissioned", "awaiting_disassembly"];
+const REPORT_AFTER: ElementStage[] = ["awaiting_qc", "ready"];
 const FLOW_KINDS = ["assembled", "commissioned", "decommissioned", "disassembled", "segregated"] as const;
 type FlowGrain = "day" | "week" | "month" | "year";
 type FlowHit = { date: string; kind: string; element_nr: string; reason: string | null };
@@ -658,16 +659,6 @@ function ManagementBoard({ board }: { board: ElementBoard }) {
         <CountPair anode={shippedAnode || board.at_coater.anode} cathode={shippedCathode || board.at_coater.cathode} hrefTo={coatingHref} />
         <CodeList pallets={shipments} empty={t("elDash.report.none")} />
       </BoardCard>
-      <BoardCard title={t("elDash.report.awaitingTitle")} sub={t("elDash.report.awaitingSub")} hrefTo={coatingHref} tone="check">
-        <CountPair
-          anode={board.awaiting_check.anode}
-          cathode={board.awaiting_check.cathode}
-          onAnode={() => show("check-anode")}
-          onCathode={() => show("check-cathode")}
-        />
-        {listKey === "check-anode" ? <PieceList list={sideOf(board.awaiting_check, "anode")} source="awaiting_check" kind="anode" /> : null}
-        {listKey === "check-cathode" ? <PieceList list={sideOf(board.awaiting_check, "cathode")} source="awaiting_check" kind="cathode" /> : null}
-      </BoardCard>
       <BoardCard title={t("elDash.report.recoatedTitle")} sub={t("elDash.report.recoatedSub")} hrefTo={stockHref} tone="stock">
         <CountPair anode={countSide(recoated, "anode")} cathode={countSide(recoated, "cathode")} hrefTo={stockHref} />
       </BoardCard>
@@ -781,7 +772,8 @@ export function MonthFlow({ compact }: { compact: boolean }) {
           </label>
         </div>
       </div>
-      <div className="er-flow-body">
+      {!picked ? <p className="er-flow-hint">{t("elDash.report.whyHint")}</p> : null}
+      <div className={`er-flow-body${picked ? " has-detail" : ""}`}>
       <div className="er-flow-chart" style={{ height: compact ? 260 : 300 }}>
         <ResponsiveContainer width="100%" height="100%">
           <LineChart
@@ -807,10 +799,14 @@ export function MonthFlow({ compact }: { compact: boolean }) {
           </LineChart>
         </ResponsiveContainer>
       </div>
+      {picked ? (
       <div className="er-flow-why">
-        {!picked ? <p>{t("elDash.report.whyHint")}</p> : null}
-        {picked && why.isFetching ? <p>{t("common.loading")}</p> : null}
-        {picked && !why.isFetching ? (
+        <div className="er-flow-why-head">
+          <span />
+          <button type="button" onClick={() => setPick("")}>{t("elDash.report.hideDetail")}</button>
+        </div>
+        {why.isFetching ? <p>{t("common.loading")}</p> : null}
+        {!why.isFetching ? (
           <>
             <p>
               {bucketLabel(picked.key, grain)}
@@ -844,8 +840,23 @@ export function MonthFlow({ compact }: { compact: boolean }) {
           </>
         ) : null}
       </div>
+      ) : null}
       </div>
     </section>
+  );
+}
+
+function StageTile({ stage, count }: { stage: ElementStage; count: number }) {
+  const { t } = useI18n();
+  return (
+    <Link
+      role="listitem"
+      href={stage === "in_service" || stage === "installed" ? href("installed") : href("shop", { stage })}
+      className={`er-stage ed-tone-${STAGE_TONE[stage]}`}
+    >
+      <span className="er-stage-value">{formatNumber(count, 0)}</span>
+      <span className="er-stage-label">{stage === "decommissioned" ? t("elDash.report.stageDecommissioned") : t(`elDash.stage.${stage}`)}</span>
+    </Link>
   );
 }
 
@@ -853,25 +864,37 @@ function Report({ data, compact, cls, head }: { data: ElementDashOverview; compa
   const { t } = useI18n();
   const { counts, parts } = data;
   const kinds = ["anode", "cathode", "membrane"] as const;
-  const stages = STAGE_FLOW.filter((stage) => REPORT_STAGES.includes(stage));
+  const [checkSide, setCheckSide] = useState<"anode" | "cathode" | null>(null);
+  const waiting = data.board?.awaiting_check;
 
   return (
     <section className={cls}>
       {head(t("elDash.updatedAt", { time: formatDateTime(data.generated_at) }))}
 
       <div className="er-pipeline" role="list">
-        {stages.map((stage: ElementStage) => (
-          <Link
-            key={stage}
-            role="listitem"
-            href={stage === "in_service" || stage === "installed" ? href("installed") : href("shop", { stage })}
-            className={`er-stage ed-tone-${STAGE_TONE[stage]}`}
-          >
-            <span className="er-stage-value">{formatNumber(counts[stage], 0)}</span>
-            <span className="er-stage-label">{stage === "decommissioned" ? t("elDash.report.stageDecommissioned") : t(`elDash.stage.${stage}`)}</span>
-          </Link>
+        {REPORT_BEFORE.map((stage) => (
+          <StageTile key={stage} stage={stage} count={counts[stage]} />
+        ))}
+        {waiting ? (
+          <div role="listitem" className="er-stage er-stage-check ed-tone-blue">
+            <div className="er-stage-pair">
+              <button type="button" className={checkSide === "anode" ? "is-on" : ""} onClick={() => setCheckSide((side) => (side === "anode" ? null : "anode"))}>
+                <b>{formatNumber(waiting.anode, 0)}</b>
+                <span>{t("elDash.kind.anode")}</span>
+              </button>
+              <button type="button" className={checkSide === "cathode" ? "is-on" : ""} onClick={() => setCheckSide((side) => (side === "cathode" ? null : "cathode"))}>
+                <b>{formatNumber(waiting.cathode, 0)}</b>
+                <span>{t("elDash.kind.cathode")}</span>
+              </button>
+            </div>
+            <span className="er-stage-label">{t("elDash.report.awaitingTitle")}</span>
+          </div>
+        ) : null}
+        {REPORT_AFTER.map((stage) => (
+          <StageTile key={stage} stage={stage} count={counts[stage]} />
         ))}
       </div>
+      {waiting && checkSide ? <PieceList list={sideOf(waiting, checkSide)} source="awaiting_check" kind={checkSide} /> : null}
 
       {data.board ? <ManagementBoard board={data.board} /> : null}
 

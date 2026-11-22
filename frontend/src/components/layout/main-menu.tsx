@@ -44,6 +44,36 @@ function MenuButton({
   );
 }
 
+type MenuItem = {
+  href?: string;
+  onClick?: () => void;
+  label: string;
+  allowed: boolean;
+  defaultFocus?: boolean;
+  className?: string;
+};
+
+function MenuColumns({ columns, end }: { columns: MenuItem[][]; end: MenuItem[] }) {
+  const visible = columns.map((col) => col.filter((item) => item.allowed)).filter((col) => col.length > 0);
+  const tail = end.filter((item) => item.allowed);
+  return (
+    <div className="access-main-grid" style={{ ["--menu-cols" as string]: visible.length }}>
+      {visible.map((col, index) => (
+        <div key={index} className="access-menu-col" style={{ gridColumn: index + 1 }}>
+          {col.map((item) => (
+            <MenuButton key={item.href || item.label} {...item} />
+          ))}
+        </div>
+      ))}
+      <div className="access-menu-col is-end">
+        {tail.map((item) => (
+          <MenuButton key={item.href || item.label} {...item} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function MainMenu() {
   const { canView, isAdmin, logout } = useAuth();
   const { t, dir } = useI18n();
@@ -106,107 +136,54 @@ export function MainMenu() {
             <ElementReportPanel compact />
           </div>
 
-          <div className="access-main-grid">
-            <MenuButton
-              href="/elements"
-              label={t("mainMenu.elementAdministration")}
-              allowed={canView("elements")}
-              defaultFocus
-              className="col-start-1 row-start-1"
-            />
-            <MenuButton
-              href="/arrangement"
-              label={t("mainMenu.cellArrangement")}
-              allowed={canView("settings") || canView("elements")}
-              className="col-start-1 row-start-2"
-            />
-            <MenuButton href="/search" label={t("mainMenu.search")} allowed={canView("search")} className="col-start-1 row-start-3" />
-            <MenuButton
-              href="/storage"
-              label={t("nav.storage")}
-              allowed={WAREHOUSE_VIEW_KEYS.some((k) => canView(k))}
-              className="col-start-1 row-start-4"
-            />
-            <MenuButton
-              href="/cartable"
-              label={t("nav.cartable")}
-              allowed={CARTABLE_VIEW_KEYS.some((k) => canView(k))}
-              className="col-start-1 row-start-5"
-            />
-
-            <MenuButton
-              href="/monitoring"
-              label={t("nav.monitoring")}
-              allowed={canView("monitoring") || canView("voltage")}
-              className="col-start-3 row-start-2"
-            />
-            <MenuButton
-              href="/plant-charts"
-              label={t("mainMenu.plantCharts")}
-              allowed={canView("monitoring") || canView("voltage") || canView("statistics")}
-              className="col-start-3 row-start-3"
-            />
-            <MenuButton
-              href="/element-dashboard"
-              label={t("mainMenu.elementDashboard")}
-              allowed={canView("elements") || canView("anodes") || canView("cathodes") || canView("membranes")}
-              className="col-start-3 row-start-4"
-            />
-            <MenuButton
-              href="/voltage"
-              label={t("mainMenu.standardizedVoltage")}
-              allowed={canView("voltage")}
-              className="col-start-2 row-start-1"
-            />
-            <MenuButton
-              href="/current-efficiency"
-              label={t("mainMenu.currentEfficiency")}
-              allowed={canView("voltage")}
-              className="col-start-2 row-start-2"
-            />
-            <MenuButton
-              href="/power-consumption"
-              label={t("mainMenu.powerConsumption")}
-              allowed={canView("statistics")}
-              className="col-start-2 row-start-3"
-            />
-            <MenuButton href="/un-ce" label={t("mainMenu.unCe")} allowed={canView("reports")} className="col-start-2 row-start-4" />
-            <MenuButton
-              href="/test-run-results"
-              label={t("mainMenu.testRunResults")}
-              allowed={canView("voltage")}
-              className="col-start-2 row-start-5"
-            />
-
-            <MenuButton href="/analyses" label={t("mainMenu.analysis")} allowed={canView("analyses")} className="col-start-3 row-start-1" />
-            <MenuButton
-              href="/statistics"
-              label={t("mainMenu.statistics")}
-              allowed={canView("statistics")}
-              className="col-start-4 row-start-1"
-            />
-            <MenuButton href="/shutdowns" label={t("mainMenu.shutDown")} allowed={canView("shutdowns")} className="col-start-5 row-start-1" />
-
-            <MenuButton href="/remarks" label={t("mainMenu.remarks")} allowed={canView("remarks")} className="col-start-7 row-start-1" />
-            <MenuButton href="/about" label={t("mainMenu.aboutEap")} allowed className="col-start-7 row-start-2" />
-            <MenuButton href="/settings" label={t("mainMenu.settings")} allowed={canView("settings")} className="col-start-7 row-start-3" />
-            <MenuButton href="/users" label={t("nav.users")} allowed={isAdmin} className="col-start-7 row-start-4" />
-            <MenuButton href="/logs" label={t("nav.logs")} allowed={isAdmin} className="col-start-7 row-start-5" />
-            <MenuButton href="/activity" label={t("nav.activity")} allowed={canView("activity")} className="col-start-5 row-start-2" />
-            <MenuButton
-              href="/process-history"
-              label={t("nav.processLog")}
-              allowed={CARTABLE_VIEW_KEYS.some((k) => canView(k))}
-              className="col-start-5 row-start-4"
-            />
-            <MenuButton
-              href="/tickets"
-              label={unreadTickets > 0 ? `${t("nav.tickets")} (${unreadTickets})` : t("nav.tickets")}
-              allowed
-              className={`col-start-5 row-start-3 ${unreadTickets > 0 ? "has-unread-tickets" : ""}`}
-            />
-            <MenuButton onClick={logout} label={t("mainMenu.exit")} allowed className="col-start-7 row-start-6" />
-          </div>
+          <MenuColumns
+            columns={[
+              [
+                { href: "/elements", label: t("mainMenu.elementAdministration"), allowed: canView("elements"), defaultFocus: true },
+                { href: "/arrangement", label: t("mainMenu.cellArrangement"), allowed: canView("settings") || canView("elements") },
+                { href: "/search", label: t("mainMenu.search"), allowed: canView("search") },
+                { href: "/storage", label: t("nav.storage"), allowed: WAREHOUSE_VIEW_KEYS.some((k) => canView(k)) },
+                { href: "/cartable", label: t("nav.cartable"), allowed: CARTABLE_VIEW_KEYS.some((k) => canView(k)) },
+              ],
+              [
+                { href: "/voltage", label: t("mainMenu.standardizedVoltage"), allowed: canView("voltage") },
+                { href: "/current-efficiency", label: t("mainMenu.currentEfficiency"), allowed: canView("voltage") },
+                { href: "/power-consumption", label: t("mainMenu.powerConsumption"), allowed: canView("statistics") },
+                { href: "/un-ce", label: t("mainMenu.unCe"), allowed: canView("reports") },
+                { href: "/test-run-results", label: t("mainMenu.testRunResults"), allowed: canView("voltage") },
+              ],
+              [
+                { href: "/analyses", label: t("mainMenu.analysis"), allowed: canView("analyses") },
+                { href: "/monitoring", label: t("nav.monitoring"), allowed: canView("monitoring") || canView("voltage") },
+                { href: "/plant-charts", label: t("mainMenu.plantCharts"), allowed: canView("monitoring") || canView("voltage") || canView("statistics") },
+                {
+                  href: "/element-dashboard",
+                  label: t("mainMenu.elementDashboard"),
+                  allowed: canView("elements") || canView("anodes") || canView("cathodes") || canView("membranes"),
+                },
+              ],
+              [{ href: "/statistics", label: t("mainMenu.statistics"), allowed: canView("statistics") }],
+              [
+                { href: "/shutdowns", label: t("mainMenu.shutDown"), allowed: canView("shutdowns") },
+                { href: "/activity", label: t("nav.activity"), allowed: canView("activity") },
+                {
+                  href: "/tickets",
+                  label: unreadTickets > 0 ? `${t("nav.tickets")} (${unreadTickets})` : t("nav.tickets"),
+                  allowed: true,
+                  className: unreadTickets > 0 ? "has-unread-tickets" : "",
+                },
+                { href: "/process-history", label: t("nav.processLog"), allowed: CARTABLE_VIEW_KEYS.some((k) => canView(k)) },
+              ],
+            ]}
+            end={[
+              { href: "/remarks", label: t("mainMenu.remarks"), allowed: canView("remarks") },
+              { href: "/about", label: t("mainMenu.aboutEap"), allowed: true },
+              { href: "/settings", label: t("mainMenu.settings"), allowed: canView("settings") },
+              { href: "/users", label: t("nav.users"), allowed: isAdmin },
+              { href: "/logs", label: t("nav.logs"), allowed: isAdmin },
+              { label: t("mainMenu.exit"), allowed: true, onClick: logout },
+            ]}
+          />
         </section>
       </div>
     </div>
