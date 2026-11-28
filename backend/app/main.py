@@ -841,6 +841,23 @@ def _start_schedulers() -> None:
     from .database import ensure_hot_indexes
 
     ensure_hot_indexes()
+    import logging
+
+    from .database import SessionLocal
+    from .m2_arrangement import install_m2_sheet
+
+    db = SessionLocal()
+    try:
+        added = install_m2_sheet(db)
+        if db.new or db.dirty or db.deleted:
+            db.commit()
+            if added:
+                logging.getLogger("uvicorn.error").info("Installed %s cells from the M2 sheet", added)
+    except Exception:
+        db.rollback()
+        logging.getLogger("uvicorn.error").exception("M2 sheet install failed")
+    finally:
+        db.close()
     from .link_sync import start as start_link_sync
 
     start_link_sync()
