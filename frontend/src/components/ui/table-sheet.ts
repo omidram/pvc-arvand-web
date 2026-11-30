@@ -36,12 +36,27 @@ export function applySheetFilters<T extends object>(
   );
 }
 
+/** Whole-cell numbers, including 001 and 010, sort as numbers. Mixed text stays alphabetical with numeric chunks. */
+export function compareSheetText(left: string, right: string): number {
+  const ln = numericCell(left);
+  const rn = numericCell(right);
+  if (ln != null && rn != null && ln !== rn) return ln - rn;
+  return left.localeCompare(right, undefined, { numeric: true, sensitivity: "base" });
+}
+
+function numericCell(text: string): number | null {
+  const trimmed = text.trim();
+  if (!/^-?\d+(\.\d+)?$/.test(trimmed)) return null;
+  const value = Number(trimmed);
+  return Number.isFinite(value) ? value : null;
+}
+
 export function sortSheetRows<T extends object>(rows: T[], columns: SheetColumn<T>[], sortKey: string | null, sortDir: "asc" | "desc"): T[] {
   if (!sortKey) return rows;
   const column = columns.find((item) => item.key === sortKey);
   if (!column) return rows;
   return [...rows].sort((a, b) => {
-    const cmp = tableCellText(column, a).localeCompare(tableCellText(column, b), undefined, { numeric: true, sensitivity: "base" });
+    const cmp = compareSheetText(tableCellText(column, a), tableCellText(column, b));
     return sortDir === "asc" ? cmp : -cmp;
   });
 }

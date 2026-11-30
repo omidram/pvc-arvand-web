@@ -7,7 +7,7 @@ import { ColumnValueFilter } from "./column-value-filter";
 import { applySheetFilters, sortSheetRows, tableCellText, useSheetFilters } from "./table-sheet";
 import { useI18n } from "@/lib/i18n/context";
 import { useCalendar } from "@/lib/calendar/context";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 export interface Column<T> {
   key: string;
@@ -76,6 +76,9 @@ export function DataTable<T extends object>({
   const activeSortKey = sortKey ?? sheet.sortKey;
   const activeSortDir = sortDir ?? sheet.sortDir;
   const optionsFn = getFilterOptions ?? sheet.getFilterOptions;
+  const showFilterRow = !disableFilters;
+  const headRef = useRef<HTMLTableRowElement>(null);
+  const [headH, setHeadH] = useState(32);
 
   const rows = useMemo(() => {
     const filtered = applySheetFilters(source, columns, textFilters, pickFilters);
@@ -83,9 +86,17 @@ export function DataTable<T extends object>({
     return sortSheetRows(filtered, columns, activeSortKey, activeSortDir);
   }, [source, columns, textFilters, pickFilters, onSort, activeSortKey, activeSortDir]);
 
-  if (isLoading) return <LoadingState />;
+  useEffect(() => {
+    const row = headRef.current;
+    if (!row) return;
+    const measure = () => setHeadH(Math.ceil(row.getBoundingClientRect().height));
+    measure();
+    const obs = new ResizeObserver(measure);
+    obs.observe(row);
+    return () => obs.disconnect();
+  }, [columns.length, showFilterRow, isLoading]);
 
-  const showFilterRow = !disableFilters;
+  if (isLoading) return <LoadingState />;
   if (!showFilterRow && rows.length === 0) {
     return <EmptyState title={emptyTitle ?? t("common.noRecordsFound")} description={emptyDescription} />;
   }
@@ -97,12 +108,12 @@ export function DataTable<T extends object>({
     >
       <table className="ui-table w-max min-w-full border-collapse text-center text-xs">
         <thead>
-          <tr className="bg-[var(--win-face)]">
+          <tr ref={headRef} className="bg-[var(--win-face)]">
             {columns.map((col) => (
               <th
                 key={col.key}
                 className={cn(
-                  "sticky top-0 z-[2] whitespace-nowrap border border-[var(--win-border-shadow)] bg-[var(--win-face)] px-2 py-1.5 text-center font-bold text-[var(--win-text)]",
+                  "sticky top-0 z-[4] whitespace-nowrap border border-[var(--win-border-shadow)] bg-[var(--win-face)] px-2 py-1.5 text-center font-bold text-[var(--win-text)]",
                   "cursor-pointer select-none",
                   col.className
                 )}
@@ -113,7 +124,7 @@ export function DataTable<T extends object>({
               </th>
             ))}
             {actions && (
-              <th className="sticky top-0 z-[2] whitespace-nowrap border border-[var(--win-border-shadow)] bg-[var(--win-face)] px-2 py-1.5 text-center font-bold text-[var(--win-text)]">
+              <th className="sticky top-0 z-[4] whitespace-nowrap border border-[var(--win-border-shadow)] bg-[var(--win-face)] px-2 py-1.5 text-center font-bold text-[var(--win-text)]">
                 {t("common.actions")}
               </th>
             )}
@@ -125,7 +136,7 @@ export function DataTable<T extends object>({
                 const valueSel = pickFilters[col.key] ?? null;
                 const valueActive = valueSel != null;
                 return (
-                  <th key={col.key} className="dt-filter-th sticky top-[28px] z-[3] border border-[var(--win-border-shadow)] bg-[var(--win-face)] px-1 py-1">
+                  <th key={col.key} className="dt-filter-th sticky z-[3] border border-[var(--win-border-shadow)] bg-[var(--win-face)] px-1 py-1" style={{ top: headH }}>
                     <div className="dt-filter-cell">
                       <input
                         value={textFilters[col.key] ?? ""}
@@ -145,7 +156,7 @@ export function DataTable<T extends object>({
                   </th>
                 );
               })}
-              {actions ? <th className="sticky top-[28px] z-[3] bg-[var(--win-face)]" /> : null}
+              {actions ? <th className="sticky z-[3] bg-[var(--win-face)]" style={{ top: headH }} /> : null}
             </tr>
           ) : null}
         </thead>

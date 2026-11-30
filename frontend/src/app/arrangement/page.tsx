@@ -24,6 +24,8 @@ export default function ArrangementBoardPage() {
   const queryClient = useQueryClient();
   const [electrolyzer, setElectrolyzer] = useState<string>("");
   const [selectedPos, setSelectedPos] = useState<number | null>(null);
+  const [order, setOrder] = useState<"position" | "element">("position");
+  const [orderDir, setOrderDir] = useState<"asc" | "desc">("asc");
 
   const boardQuery = useQuery({
     queryKey: ["arrangement-board", electrolyzer || null],
@@ -33,6 +35,28 @@ export default function ArrangementBoardPage() {
 
   const data = boardQuery.data;
   const cells = data?.cells || [];
+  const ordered = useMemo(() => {
+    const byPos = new Map<number, (typeof cells)[number]>();
+    for (const cell of cells) {
+      if (!byPos.has(cell.position)) byPos.set(cell.position, cell);
+    }
+    const list = [...byPos.values()];
+    const factor = orderDir === "asc" ? 1 : -1;
+    list.sort((a, b) => {
+      if (order === "position") return (a.position - b.position) * factor;
+      const cmp = (a.element_nr || "").localeCompare(b.element_nr || "", undefined, { numeric: true, sensitivity: "base" });
+      if (cmp) return cmp * factor;
+      return (a.position - b.position) * factor;
+    });
+    return list;
+  }, [cells, order, orderDir]);
+  function toggleOrder(next: "position" | "element") {
+    if (order === next) setOrderDir((dir) => (dir === "asc" ? "desc" : "asc"));
+    else {
+      setOrder(next);
+      setOrderDir("asc");
+    }
+  }
   const selected = useMemo(
     () => cells.find((c) => c.position === selectedPos) || null,
     [cells, selectedPos]
@@ -118,12 +142,19 @@ export default function ArrangementBoardPage() {
         <ErrorState message={t("arrangement.selectElectrolyzer")} />
       ) : (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_280px]">
-          <div className="arrangement-board border-2 border-[var(--win-border-shadow)] [border-style:inset] bg-[var(--win-panel)] p-2">
-            <div
-              className="grid gap-1"
-              style={{ gridTemplateColumns: "repeat(auto-fill, minmax(52px, 1fr))" }}
-            >
-              {cells.map((cell) => (
+          <div className="arrangement-board border-2 border-[var(--win-border-shadow)] [border-style:inset] bg-[var(--win-panel)] p-2" dir="ltr">
+            <div className="mb-1 flex gap-1">
+              <button type="button" className="access-nav-btn" onClick={() => toggleOrder("position")}>
+                {t("fields.position")}
+                {order === "position" ? (orderDir === "desc" ? " ↓" : " ↑") : ""}
+              </button>
+              <button type="button" className="access-nav-btn" onClick={() => toggleOrder("element")}>
+                {t("fields.elementNr")}
+                {order === "element" ? (orderDir === "desc" ? " ↓" : " ↑") : ""}
+              </button>
+            </div>
+            <div className="cl-grid">
+              {ordered.map((cell) => (
                 <button
                   key={cell.position}
                   type="button"

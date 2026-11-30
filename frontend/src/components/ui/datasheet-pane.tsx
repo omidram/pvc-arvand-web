@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { uniqueColumnValues } from "@/components/ui/column-value-filter";
-import { tableCellText } from "@/components/ui/table-sheet";
+import { compareSheetText, tableCellText } from "@/components/ui/table-sheet";
 import { useI18n } from "@/lib/i18n/context";
 import { sameNr } from "@/lib/utils";
 
@@ -98,9 +98,7 @@ export function DatasheetPane<T extends object>({
       const column = columns.find((item) => item.key === sortKey);
       if (column) {
         next = [...next].sort((a, b) => {
-          const left = cellText(column, a);
-          const right = cellText(column, b);
-          const cmp = left.localeCompare(right, undefined, { numeric: true, sensitivity: "base" });
+          const cmp = compareSheetText(cellText(column, a), cellText(column, b));
           return sortDir === "asc" ? cmp : -cmp;
         });
       }
