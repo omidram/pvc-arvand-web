@@ -132,6 +132,7 @@ _ALIASES: dict[str, set[str]] = {
     "membrane_code": {"membranecode", "membranenr", "membraneno", "membranenumber", "کدممبراین", "شمارهممبراین", "کدممبران"},
     "quantity": {"quantity", "qty", "count", "تعدادموجودی", "تعداد", "موجودی"},
     "pack": {"packnumber", "packno", "pallet", "palletno", "پالت", "شمارهپالت"},
+    "reason": {"decommissionreason", "reason", "علت", "دلیل", "دلیلخروج"},
 }
 
 
@@ -622,7 +623,7 @@ def _parse_rows(
             if not element:
                 rejected.append(_reject(offset, "شماره المان خالی است"))
             else:
-                parsed.append({"row": offset, "element": element, "day": day})
+                parsed.append({"row": offset, "element": element, "day": day, "reason": _pick(row, headers, "reason")})
         elif slot == "tafkik":
             element, anode, cathode = (_pick(row, headers, name) for name in ("element", "anode", "cathode"))
             missing = [
@@ -1161,7 +1162,7 @@ def _write_pickup(book: _Book, accepted: list[dict[str, Any]]) -> int:
             )
             book.shop.pop(compact_nr(item["element"]), None)
             book.db.delete(shop)
-        _open_cell_flow(book, el, "pickup")
+        _open_cell_flow(book, el, "pickup", day=item.get("day"), reason=item.get("reason"))
     return len(accepted)
 
 
@@ -1174,7 +1175,7 @@ def _write_stage(book: _Book, accepted: list[dict[str, Any]], stage: str) -> int
     return len(accepted)
 
 
-def _open_cell_flow(book: _Book, el: models.Element, kind: str) -> None:
+def _open_cell_flow(book: _Book, el: models.Element, kind: str, *, day: date | None = None, reason: str | None = None) -> None:
     if _live_open(book, book.open_cell, el.element_nr) is not None:
         return
     previous = book.open_cell.get(compact_nr(el.element_nr))
@@ -1183,7 +1184,8 @@ def _open_cell_flow(book: _Book, el: models.Element, kind: str) -> None:
         book.db.delete(previous)
         book.db.flush()
         book.open_cell.pop(compact_nr(el.element_nr), None)
-    day = _as_date(el.decommissioning_date) or date.today()
+    day = day or _as_date(el.decommissioning_date) or date.today()
+    reason = ((reason or el.decommission_reason or "").strip() or "خارج از مدار")[:800]
     seq, code = _fresh_code(book.db, WfCellRequest, "CR", day)
     if kind == "pickup":
         status = "await_shop"
@@ -1209,7 +1211,7 @@ def _open_cell_flow(book: _Book, el: models.Element, kind: str) -> None:
         element_id=el.id,
         electrolyzer=el.electrolyzer,
         position=el.position,
-        reason=((el.decommission_reason or "").strip() or "خارج از مدار")[:800],
+        reason=reason,
         decommission_date=day,
         decision=decision,
         last_note=book.marker,
@@ -1604,46 +1606,51 @@ def _write_packed(book: _Book, accepted: list[dict[str, Any]]) -> int:
 def _write_at_coater(book: _Book, accepted: list[dict[str, Any]]) -> int:
     from .warehouse_lifecycle import upsert_state
 
-    day = date.today()
-    seq = _next_seq(book.db, WfCoatingPackage.seq)
-    batch = WfCoatingBatch(
-        status="await_return",
-        anode_count=sum(1 for piece in accepted if piece["kind"] == "anode"),
-        cathode_count=sum(1 for piece in accepted if piece["kind"] == "cathode"),
-        pallet_size=max(1, len(accepted)),
-        dispatch_date=day,
-        remarks=book.marker,
-        created_by_name=book.user_name,
-        created_at=datetime.now(),
-        updated_at=datetime.now(),
-    )
-    book.db.add(batch)
-    book.db.flush()
-    package = WfCoatingPackage(
-        batch_id=batch.id,
-        code=_free_code(book.db, "AT-COATER"),
-        seq=seq,
-        pallet_no=1,
-        dispatch_date=day,
-        created_at=datetime.now(),
-    )
-    book.db.add(package)
-    book.db.flush()
-    for line_no, piece in enumerate(accepted, start=1):
-        serial = book.ensure(piece["kind"], piece["serial"])
-        book.db.add(
-            WfCoatingItem(
-                batch_id=batch.id,
-                package_id=package.id,
-                line_no=line_no,
-                element_kind=piece["kind"],
-                serial=serial,
-            )
+    groups: dict[date, list[dict[str, Any]]] = {}
+    for piece in accepted:
+        groups.setdefault(piece.get("day") or date.today(), []).append(piece)
+    written = 0
+    for day, pieces in groups.items():
+        seq = _next_seq(book.db, WfCoatingPackage.seq)
+        batch = WfCoatingBatch(
+            status="await_return",
+            anode_count=sum(1 for piece in pieces if piece["kind"] == "anode"),
+            cathode_count=sum(1 for piece in pieces if piece["kind"] == "cathode"),
+            pallet_size=max(1, len(pieces)),
+            dispatch_date=day,
+            remarks=book.marker,
+            created_by_name=book.user_name,
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
         )
-        upsert_state(book.db, piece["kind"], serial, lifecycle_status="at_coater")
-    book.db.flush()
-    _announce(book, "coating", batch, [("created", None, "await_return")], ["procurement"])
-    return len(accepted)
+        book.db.add(batch)
+        book.db.flush()
+        package = WfCoatingPackage(
+            batch_id=batch.id,
+            code=_free_code(book.db, "AT-COATER"),
+            seq=seq,
+            pallet_no=1,
+            dispatch_date=day,
+            created_at=datetime.now(),
+        )
+        book.db.add(package)
+        book.db.flush()
+        for line_no, piece in enumerate(pieces, start=1):
+            serial = book.ensure(piece["kind"], piece["serial"])
+            book.db.add(
+                WfCoatingItem(
+                    batch_id=batch.id,
+                    package_id=package.id,
+                    line_no=line_no,
+                    element_kind=piece["kind"],
+                    serial=serial,
+                )
+            )
+            upsert_state(book.db, piece["kind"], serial, lifecycle_status="at_coater")
+        book.db.flush()
+        _announce(book, "coating", batch, [("created", None, "await_return")], ["procurement"])
+        written += len(pieces)
+    return written
 
 
 def _free_code(db: Session, wanted: str) -> str:
