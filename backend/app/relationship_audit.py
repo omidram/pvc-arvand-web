@@ -213,11 +213,24 @@ def _build_relations() -> list[Rel]:
     add(name="analysis-group", label="Analyses - Group", child=models.AnalysisSample, field="group_nr", parent_label="Group Definition", parent=GROUPS, create=_create_group, severity="warning", group="analyses")
 
     # --- workflows opened from Assembly Data and TAFKIK
-    from .workflow_models import WfAssembleRequest, WfCellRequest, WfCoatingItem, WfInspectionRequest, WfPurchaseItem
+    from .workflow_models import (
+        MembraneStock,
+        WfAssembleRequest,
+        WfCellRequest,
+        WfCoatingItem,
+        WfCoatingPackage,
+        WfInspectionRequest,
+        WfPurchase,
+        WfPurchaseItem,
+        WfWorkOrder,
+        WfWorkOrderLabor,
+        WfCoatingBatch,
+    )
 
     for model, tag, nice in (
         (WfAssembleRequest, "asm", "Assemble request"),
         (WfInspectionRequest, "insreq", "Inspection request"),
+        (WfWorkOrder, "wo", "Work order"),
     ):
         add(name=f"{tag}-anode", label=f"{nice} - Anode No", child=model, field="anode_nr", parent_label="Anode Details", parent=ANODES, create=_creator("anode"), group="workflow")
         add(name=f"{tag}-cathode", label=f"{nice} - Cathode No", child=model, field="cathode_nr", parent_label="Cathode Details", parent=CATHODES, create=_creator("cathode"), group="workflow")
@@ -229,6 +242,7 @@ def _build_relations() -> list[Rel]:
     add(name="cellreq-element", label="Cell request - Element No", child=WfCellRequest, field="element_nr", parent_label="Assembly Data (element)", parent=ELEMENTS, severity="warning", group="workflow")
     add(name="shop-element", label="Cell-shop stage - Element No", child=models.ElementShopState, field="element_nr", parent_label="Assembly Data (element)", parent=ELEMENTS, severity="warning", group="workflow")
     add(name="seg-pair", label="Electrode Segregation - pair serial", child=seg, field="pair_serial_nr", parent_label="Anode / Cathode Details", parent=ELECTRODES, severity="warning", group="segregation")
+    add(name="membrane-stock", label="Membrane stock - serial", child=MembraneStock, field="serial", parent_label="Membrane Details", parent=MEMBRANES, create=_creator("membrane"), group="warehouse")
 
     # --- shutdowns
     add(name="shut-cause", label="Shutdowns - Cause", child=models.Shutdown, field="cause", parent_label="Shutdown Causes", parent=_parent_text(models.ShutdownCause, "cause"), norm=_fold, create=_create_cause, severity="warning", group="shutdowns")
@@ -239,6 +253,16 @@ def _build_relations() -> list[Rel]:
 
 
 RELATIONS = _build_relations()
+
+from .workflow_models import (  # noqa: E402
+    WfCoatingBatch,
+    WfCoatingItem,
+    WfCoatingPackage,
+    WfPurchase,
+    WfPurchaseItem,
+    WfWorkOrder,
+    WfWorkOrderLabor,
+)
 
 # integer-key links that must resolve (child model, field, parent model, parent field, label)
 ID_LINKS = [
@@ -254,6 +278,11 @@ ID_LINKS = [
     (models.WhElementState, "company_id", models.WhCompany, "id", "State -> company"),
     (models.WhElementState, "open_dispatch_id", models.WhCoatingDispatch, "id", "State -> open dispatch"),
     (models.MaintenanceReportFile, "report_id", models.MaintenanceReport, "id", "Report file -> report"),
+    (WfCoatingPackage, "batch_id", WfCoatingBatch, "id", "Coating package -> batch"),
+    (WfCoatingItem, "batch_id", WfCoatingBatch, "id", "Coating item -> batch"),
+    (WfCoatingItem, "package_id", WfCoatingPackage, "id", "Coating item -> package"),
+    (WfPurchaseItem, "purchase_id", WfPurchase, "id", "Workflow purchase item -> purchase"),
+    (WfWorkOrderLabor, "work_order_id", WfWorkOrder, "id", "Work-order labor -> work order"),
 ]
 
 

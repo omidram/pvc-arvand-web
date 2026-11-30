@@ -12,7 +12,7 @@ import threading
 from . import models
 from .coating_names import normalize_stored
 from .database import SessionLocal
-from .relations_sync import sync_element_group
+from .relations_sync import sync_element_group, align_open_flows
 
 logger = logging.getLogger("pvc_arvand.sync")
 
@@ -52,6 +52,7 @@ def _batch(db) -> tuple[int, bool]:
     for el in rows:
         if sync_element_group(db, el, definitions) in ("assigned", "cleared"):
             changed += 1
+    changed += align_open_flows(db, rows)
     return changed, wrapped
 
 

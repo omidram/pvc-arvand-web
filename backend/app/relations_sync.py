@@ -279,3 +279,93 @@ def link_group(db: Session, raw: Any) -> Any:
     column = models.GroupDefinition.group_nr
     hit = db.query(models.GroupDefinition).filter(func.replace(func.upper(column), " ", "") == key).first()
     return hit.group_nr if hit else raw
+
+
+_FLOW_CLOSED = ("completed", "cancelled")
+_PART_FIELDS = ("anode_nr", "cathode_nr", "membrane_nr", "membrane_type")
+_PLACE_FIELDS = ("electrolyzer", "position")
+
+
+def _prefer_installation(candidate: models.Element, current: models.Element) -> bool:
+    candidate_open = candidate.disassembly_date is None
+    current_open = current.disassembly_date is None
+    if candidate_open != current_open:
+        return candidate_open
+    return (candidate.id or 0) >= (current.id or 0)
+
+
+def _same_identity(left: Any, right: Any) -> bool:
+    return bool(compact_nr(left)) and compact_nr(left) == compact_nr(right)
+
+
+def _copy_flow_field(row: Any, element: models.Element, field: str) -> bool:
+    if not hasattr(row, field):
+        return False
+    incoming = getattr(element, field, None)
+    if incoming in (None, ""):
+        return False
+    current = getattr(row, field, None)
+    if current in (None, ""):
+        setattr(row, field, incoming)
+        return True
+    if field in _PLACE_FIELDS:
+        if str(current).strip() != str(incoming).strip():
+            setattr(row, field, incoming)
+            return True
+        return False
+    if _same_identity(current, incoming) and current != incoming:
+        setattr(row, field, incoming)
+        return True
+    return False
+
+
+def align_open_flows(db: Session, elements: list[models.Element]) -> int:
+    """Open workflow rows follow the Assembly Data row of the same element number.
+
+    A blank part or a different spelling of the same number is rewritten. A different
+    part number is left as the flow wrote it. Closed flows stay as history.
+    """
+    from .workflow_models import WfAssembleRequest, WfCellRequest, WfInspectionRequest, WfWorkOrder
+
+    current: dict[str, models.Element] = {}
+    for element in elements:
+        key = compact_nr(element.element_nr)
+        if not key:
+            continue
+        previous = current.get(key)
+        if previous is None or _prefer_installation(element, previous):
+            current[key] = element
+    if not current:
+        return 0
+    changed = 0
+    tracked = (
+        (WfAssembleRequest, ("element_nr", "element_id", *_PART_FIELDS, *_PLACE_FIELDS)),
+        (WfInspectionRequest, ("element_nr", "element_id", "anode_nr", "cathode_nr", "membrane_nr", *_PLACE_FIELDS)),
+        (WfCellRequest, ("element_nr", "element_id", *_PLACE_FIELDS)),
+        (WfWorkOrder, ("element_nr", "element_id", "anode_nr", "cathode_nr", "membrane_nr")),
+    )
+    for model, fields in tracked:
+        rows = db.query(model).filter(model.status.notin_(_FLOW_CLOSED)).all()
+        for row in rows:
+            element = current.get(compact_nr(row.element_nr))
+            if element is None:
+                continue
+            for field in fields:
+                if field == "element_id":
+                    if row.element_id != element.id:
+                        row.element_id = element.id
+                        changed += 1
+                    continue
+                if field == "element_nr":
+                    if row.element_nr != element.element_nr:
+                        row.element_nr = element.element_nr
+                        changed += 1
+                    continue
+                if _copy_flow_field(row, element, field):
+                    changed += 1
+    for row in db.query(models.ElementShopState).all():
+        element = current.get(compact_nr(row.element_nr))
+        if element is not None and row.element_nr != element.element_nr:
+            row.element_nr = element.element_nr
+            changed += 1
+    return changed

@@ -157,6 +157,9 @@ def _sync_saved_element(db: Session, obj: models.Element) -> None:
     # Coatings decide the group, so a changed anode/cathode/membrane follows Group Definition immediately.
     sync_element_group(db, obj)
     obj.group_nr = link_group(db, obj.group_nr)
+    from ..relations_sync import align_open_flows
+
+    align_open_flows(db, [obj])
     from .field_options import publish_assembly_value
 
     for field in (
