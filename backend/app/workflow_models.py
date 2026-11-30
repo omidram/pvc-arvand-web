@@ -312,7 +312,7 @@ class WfNotification(Base):
 class WfWorkOrder(Base):
     """Cell-shop work order: who did which stage on an element, for how long, and under which skill.
 
-    Code format: wo-{element_nr}-{seq:06d} (sequence is per element, so numbers stay ordered).
+    Code format: wo-{element_nr}-{seq:06d}. The six digits are one plant-wide sequence.
     """
 
     __tablename__ = "wf_work_orders"

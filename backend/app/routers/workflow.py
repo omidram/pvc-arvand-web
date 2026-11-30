@@ -792,8 +792,9 @@ def cartable_desk(db: Session = Depends(get_db), user: models.User = Depends(get
             "await_indent": sum(1 for r in waiting if r.get("status") == "await_indent"),
         }
     if "planner" in desk_groups:
+        planner_rows = by_group.get("planner", {}).get("items") or []
         snapshots["planner"] = {
-            "open_work_orders": sum(1 for r in waiting if r.get("flow") == "workorder"),
+            "open_work_orders": sum(1 for r in planner_rows if r.get("flow") == "workorder"),
         }
 
     return {

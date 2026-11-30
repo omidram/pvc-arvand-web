@@ -858,6 +858,19 @@ def _start_schedulers() -> None:
         logging.getLogger("uvicorn.error").exception("M2 sheet install failed")
     finally:
         db.close()
+    db = SessionLocal()
+    try:
+        from .routers.work_orders import ensure_global_work_order_numbers
+
+        renumbered = ensure_global_work_order_numbers(db)
+        if renumbered:
+            db.commit()
+            logging.getLogger("uvicorn.error").info("Renumbered %s work orders onto one sequence", renumbered)
+    except Exception:
+        db.rollback()
+        logging.getLogger("uvicorn.error").exception("Work order numbering failed")
+    finally:
+        db.close()
     from .link_sync import start as start_link_sync
 
     start_link_sync()

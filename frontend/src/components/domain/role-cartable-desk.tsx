@@ -560,6 +560,7 @@ export function RoleCartableDesk({ onOpen }: { onOpen: (flow: WfFlow, id: number
     setPicked(null);
   }
   const late = active === "all" ? data.late_total : data.by_group?.[active]?.late ?? 0;
+  const waitingShown = active === "all" ? data.waiting_total : data.by_group?.[active]?.waiting ?? 0;
   const ActiveIcon = GROUP_ICON[active] || Inbox;
 
   return (
@@ -576,8 +577,8 @@ export function RoleCartableDesk({ onOpen }: { onOpen: (flow: WfFlow, id: number
           <p>{t("wf.desk.subtitle")}</p>
         </div>
         <div className="rcd-hero-kpis">
-          <StatCard label={t("wf.desk.waiting")} value={data.waiting_total} tone="accent" icon={Inbox} onClick={() => chooseStat("waiting")} />
-          <StatCard label={t("wf.desk.late")} value={data.late_total} tone={data.late_total ? "late" : "neutral"} icon={Timer} onClick={() => chooseStat("late")} active={picked === "late"} />
+          <StatCard label={t("wf.desk.waiting")} value={waitingShown} tone="accent" icon={Inbox} onClick={() => chooseStat("waiting")} />
+          <StatCard label={t("wf.desk.late")} value={late} tone={late ? "late" : "neutral"} icon={Timer} onClick={() => chooseStat("late")} active={picked === "late"} />
         </div>
       </header>
 

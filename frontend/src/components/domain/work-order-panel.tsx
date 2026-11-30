@@ -397,12 +397,12 @@ export function WorkOrderPanel() {
       if (activeId) return workOrdersApi.update(activeId, payload);
       return workOrdersApi.create(payload);
     },
-    onSuccess: (row) => {
+    onSuccess: () => {
       refreshWarehouseData(qc);
       void qc.invalidateQueries({ queryKey: ["wo"] });
       setCreating(false);
-      setActiveId(row.id);
-      router.replace(`/work-orders?id=${row.id}`);
+      setActiveId(null);
+      router.replace("/work-orders");
     },
   });
 

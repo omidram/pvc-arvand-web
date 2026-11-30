@@ -99,13 +99,31 @@ def _planner_ids(db: Session) -> set[int]:
 
 
 def _wo_code(element_nr: str, seq: int) -> str:
-    return f"wo-{element_nr}-{seq:06d}"
+    return f"wo-{element_nr}-{seq:06d}"[:60]
 
 
-def _next_seq(db: Session, element_nr: str) -> int:
-    return int(
-        db.query(func.max(WfWorkOrder.seq)).filter(WfWorkOrder.element_nr == element_nr).scalar() or 0
-    ) + 1
+def _next_seq(db: Session) -> int:
+    """One running number for the whole plant. The last six digits go up with every new order."""
+    stored = int(db.query(func.max(WfWorkOrder.seq)).scalar() or 0)
+    pending = [int(obj.seq) for obj in db.new if isinstance(obj, WfWorkOrder) and obj.seq]
+    return max([stored, *pending]) + 1
+
+
+def ensure_global_work_order_numbers(db: Session) -> int:
+    """Give existing orders a single rising sequence when each one still ends in 000001."""
+    rows = db.query(WfWorkOrder).order_by(WfWorkOrder.id.asc(), WfWorkOrder.created_at.asc()).all()
+    if len(rows) < 2:
+        return 0
+    seqs = [int(row.seq or 0) for row in rows]
+    if len(set(seqs)) == len(rows) and all(row.code == _wo_code(row.element_nr, int(row.seq or 0)) for row in rows):
+        return 0
+    for row in rows:
+        row.code = f"wo-tmp-{row.id}"[:60]
+    db.flush()
+    for index, row in enumerate(rows, start=1):
+        row.seq = index
+        row.code = _wo_code(row.element_nr, index)
+    return len(rows)
 
 
 def _life(db: Session, element_nr: str) -> models.Element | None:
@@ -341,7 +359,7 @@ def ensure_work_order_process(
     actor_name = _display(user) if user else (getattr(actor, "full_name", None) or getattr(actor, "username", None) or "system")
     created = False
     if wo is None:
-        seq = _next_seq(db, nr)
+        seq = _next_seq(db)
         wo = WfWorkOrder(
             code=_wo_code(nr, seq),
             seq=seq,
@@ -632,7 +650,7 @@ def create_work_order(body: WorkOrderIn, db: Session = Depends(get_db), user: mo
     _require_edit(db, user)
     nr = body.element_nr.strip()
     el = _life(db, nr)
-    seq = _next_seq(db, nr)
+    seq = _next_seq(db)
     wo = WfWorkOrder(
         code=_wo_code(nr, seq),
         seq=seq,
