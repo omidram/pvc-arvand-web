@@ -84,17 +84,84 @@ def wipe() -> None:
         conn.execute(text("PRAGMA foreign_keys=ON"))
 
 
+REQUIRED = (
+    "elements",
+    "assembly",
+    "coating",
+    "mechanical",
+    "rateoff",
+    "membrane",
+    "packed",
+    "atcoater",
+    "ready",
+    "tafkik",
+    "pickup",
+)
+
+
+def _looks_like_montage(path: Path) -> bool:
+    try:
+        from openpyxl import load_workbook
+    except ImportError:
+        return False
+    wb = load_workbook(path, read_only=True, data_only=True)
+    try:
+        ws = wb.worksheets[0]
+        blob = ""
+        for index, row in enumerate(ws.iter_rows(values_only=True), start=1):
+            blob += " ".join("" if cell is None else str(cell) for cell in row)
+            if index >= 3:
+                break
+    finally:
+        wb.close()
+    folded = blob.replace(" ", "").lower()
+    return "anode" in folded and ("شمارهالمنت" in folded or "مونتاژ" in blob)
+
+
+def collect_dir(directory: Path) -> dict[str, Path]:
+    found: dict[str, Path] = {}
+    books = sorted(path for path in directory.rglob("*") if path.is_file() and path.suffix.lower() == ".xlsx")
+    for path in books:
+        slot = _slot_for(path)
+        if slot and slot not in found:
+            found[slot] = path
+    if "elements" not in found:
+        for path in books:
+            if _looks_like_montage(path):
+                found["elements"] = path
+                break
+    return found
+
+
 def main(paths: list[str]) -> int:
-    files = [Path(p) for p in paths]
-    missing = [str(p) for p in files if not p.is_file()]
-    if missing:
-        print("missing", missing)
-        return 1
-    ordered: list[tuple[str, Path]] = []
-    for slot, _needle in SLOT_FILES:
-        match = next((p for p in files if _slot_for(p) == slot), None)
-        if match:
-            ordered.append((slot, match))
+    if paths and paths[0] == "--dir":
+        if len(paths) != 2 or not Path(paths[1]).is_dir():
+            print("پوشه فایل‌های اکسل پیدا نشد.")
+            return 1
+        found = collect_dir(Path(paths[1]))
+        missing = [slot for slot in REQUIRED if slot not in found]
+        if missing:
+            print("این فایل‌ها در پوشه نیستند:", ", ".join(missing))
+            print("پوشه:", paths[1])
+            for slot, path in sorted(found.items()):
+                print(f"  {slot}: {path.name}")
+            return 1
+        ordered = [(slot, found[slot]) for slot, _needle in SLOT_FILES if slot in found]
+        for slot, path in ordered:
+            print(f"file {slot}: {path}")
+    else:
+        files = [Path(p) for p in paths]
+        missing_paths = [str(p) for p in files if not p.is_file()]
+        if missing_paths:
+            print("این مسیرها فایل نیستند:")
+            for item in missing_paths:
+                print(" ", item)
+            return 1
+        ordered = []
+        for slot, _needle in SLOT_FILES:
+            match = next((p for p in files if _slot_for(p) == slot), None)
+            if match:
+                ordered.append((slot, match))
     print("wipe")
     wipe()
     db = SessionLocal()
