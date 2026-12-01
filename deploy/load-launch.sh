@@ -156,7 +156,7 @@ echo "ذخیره شد: $INSTANCE/backups/pre_launch_${stamp}.db"
 say "ورود داده‌های راه‌اندازی از $SRC"
 py="$(python_bin)"
 set +e
-"$py" "$ROOT/backend/scripts/load_launch_day.py" --dir "$SRC"
+"$py" -u "$ROOT/backend/scripts/load_launch_day.py" --dir "$SRC"
 code=$?
 set -e
 

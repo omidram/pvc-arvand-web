@@ -449,15 +449,18 @@ def import_launch_workbook(
     *,
     user_name: str | None,
     dry_run: bool,
+    progress=None,
 ) -> dict[str, Any]:
     if slot not in SLOTS:
         return _fail("این بخش شناخته نشد")
     if SLOTS[slot].get("master"):
-        return _import_master(db, slot, filename, content, dry_run=dry_run)
+        return _import_master(db, slot, filename, content, dry_run=dry_run, progress=progress)
     if not file_matches(slot, filename):
         return _fail(
             f"نام فایل با این بخش جور نیست. فایل مورد انتظار: {SLOTS[slot]['file']}"
         )
+    if progress:
+        progress("reading", 0, 1)
     rows, error = _read_sheet(content)
     if error:
         return _fail(error)
@@ -465,6 +468,8 @@ def import_launch_workbook(
     if headers is None:
         return _fail("ستون‌های این فایل با این بخش جور نیست. چیزی نوشته نشد.")
     parsed, rejected = _parse_rows(rows, header_at, headers, slot)
+    if progress:
+        progress("parsed", len(parsed), max(len(parsed), 1))
     if not parsed:
         return {
             "ok": False,
@@ -495,7 +500,9 @@ def import_launch_workbook(
         _replace_slot(book)
         written = _write(book, slot, accepted)
         book.db.flush()
-        links = _sync_links(book.db)
+        if progress:
+            progress("written", written, max(written, 1))
+        links = _sync_links(book.db, progress=progress)
         if dry_run:
             db.rollback()
         elif not commit_db(db):
@@ -527,13 +534,13 @@ def _position_slot(filename: str) -> str | None:
     return None
 
 
-def _sync_links(db: Session) -> dict[str, int]:
+def _sync_links(db: Session, progress=None) -> dict[str, int]:
     from .relationship_audit import sync_linked_fields
 
-    return sync_linked_fields(db)
+    return sync_linked_fields(db, progress=progress)
 
 
-def _import_master(db: Session, slot: str, filename: str, content: bytes, *, dry_run: bool) -> dict[str, Any]:
+def _import_master(db: Session, slot: str, filename: str, content: bytes, *, dry_run: bool, progress=None) -> dict[str, Any]:
     from fastapi import HTTPException
 
     other = _position_slot(filename)
@@ -544,16 +551,26 @@ def _import_master(db: Session, slot: str, filename: str, content: bytes, *, dry
             from .plant_import import parse_assembly_excel
             from .routers.elements import _apply_assembly_import
 
+            if progress:
+                progress("reading", 0, 1)
             parsed = parse_assembly_excel(content, from_year=None, filename=filename)
             if not parsed.get("recognized"):
                 return _fail("این فایل با جدول اسمبل‌دیتا جور نیست. چیزی نوشته نشد.")
             if parsed.get("error"):
                 return _fail(str(parsed["error"]))
-            written = int(_apply_assembly_import(db, parsed, "upsert", commit=False).get("imported_rows") or 0)
+            def row_progress(done: int, total: int) -> None:
+                if progress:
+                    progress("assembly rows", done, total)
+
+            written = int(
+                _apply_assembly_import(db, parsed, "upsert", progress=row_progress, commit=False).get("imported_rows") or 0
+            )
         else:
             from .plant_import import parse_tafkik_excel
             from .routers.segregation import apply_tafkik_records
 
+            if progress:
+                progress("reading", 0, 1)
             records = parse_tafkik_excel(content).get("records") or []
             if not records:
                 return _fail("این فایل با جدول تفکیک جور نیست. چیزی نوشته نشد.")
@@ -561,7 +578,7 @@ def _import_master(db: Session, slot: str, filename: str, content: bytes, *, dry
         if not written:
             db.rollback()
             return _fail("ردیف قابل تزریقی پیدا نشد. چیزی نوشته نشد.")
-        links = _sync_links(db)
+        links = _sync_links(db, progress=progress)
         if dry_run:
             db.rollback()
         elif not commit_db(db):

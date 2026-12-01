@@ -74,13 +74,42 @@ def _slot_for(path: Path) -> str | None:
     return None
 
 
+KEEP_WF = {"wf_settings", "wf_planner_people"}
+
+
+def _bar(label: str, done: int, total: int) -> None:
+    total = max(total, 1)
+    done = min(max(done, 0), total)
+    width = 24
+    filled = int(width * done / total)
+    bar = "#" * filled + "-" * (width - filled)
+    pct = int(100 * done / total)
+    print(f"    [{bar}] {pct:3d}%  {done}/{total}  {label}", flush=True)
+
+
+def show_progress(label: str, done: int, total: int) -> None:
+    _bar(label, done, total)
+
+
 def wipe() -> None:
-    names = {row[0] for row in engine.connect().execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
+    with engine.connect() as probe:
+        names = {row[0] for row in probe.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
+    tables: list[str] = []
+    seen: set[str] = set()
+    dynamic = sorted(name for name in names if name.startswith("wf_") and name not in KEEP_WF)
+    for table in (*WIPE, *dynamic):
+        if table in names and table not in seen:
+            tables.append(table)
+            seen.add(table)
+    print(f"clear {len(tables)} old flow tables", flush=True)
     with engine.begin() as conn:
         conn.execute(text("PRAGMA foreign_keys=OFF"))
-        for table in WIPE:
-            if table in names:
-                conn.execute(text(f"DELETE FROM {table}"))
+        total = len(tables)
+        for index, table in enumerate(tables, start=1):
+            count = conn.execute(text(f"SELECT count(*) FROM {table}")).scalar() or 0
+            _bar(f"clear {table}", index, total)
+            conn.execute(text(f"DELETE FROM {table}"))
+            print(f"    {table}: {count} rows removed", flush=True)
         conn.execute(text("PRAGMA foreign_keys=ON"))
 
 
@@ -167,9 +196,17 @@ def main(paths: list[str]) -> int:
     db = SessionLocal()
     failed = False
     try:
-        for slot, path in ordered:
-            print(f"import {slot} {path.name}", flush=True)
-            result = import_launch_workbook(db, slot, path.name, path.read_bytes(), user_name="launch", dry_run=False)
+        for index, (slot, path) in enumerate(ordered, start=1):
+            print(f"[{index}/{len(ordered)}] import {slot} {path.name}", flush=True)
+            result = import_launch_workbook(
+                db,
+                slot,
+                path.name,
+                path.read_bytes(),
+                user_name="launch",
+                dry_run=False,
+                progress=show_progress,
+            )
             print(
                 f"  ok={result.get('ok')} accepted={result.get('accepted')} "
                 f"rejected={result.get('rejected_count')} error={result.get('error')}",

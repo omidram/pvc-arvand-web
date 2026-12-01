@@ -557,20 +557,28 @@ def fill_blank_masters(db: Session) -> int:
     return filled
 
 
-def sync_linked_fields(db: Session) -> dict[str, int]:
+def sync_linked_fields(db: Session, progress=None) -> dict[str, int]:
     """Rewrite spellings to the master row and fill blank coating / membrane type / group. Does not commit."""
     from .relations_sync import apply_defined_groups
 
     renamed = created = 0
-    for rel in RELATIONS:
+    total = len(RELATIONS) + 2
+    for index, rel in enumerate(RELATIONS, start=1):
+        if progress:
+            progress(rel.label, index, total)
         result = repair_relation(db, rel)
         renamed += result["renamed_rows"]
         created += result["created_masters"]
     db.flush()
+    if progress:
+        progress("master fields", total - 1, total)
+    filled = fill_blank_masters(db)
+    if progress:
+        progress("groups", total, total)
     return {
         "renamed_rows": renamed,
         "created_masters": created,
-        "masters_filled": fill_blank_masters(db),
+        "masters_filled": filled,
         "groups_aligned": apply_defined_groups(db),
     }
 
