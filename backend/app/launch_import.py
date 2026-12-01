@@ -626,12 +626,12 @@ def _parse_rows(
                 parsed.append({"row": offset, "element": element, "day": day, "reason": _pick(row, headers, "reason")})
         elif slot == "tafkik":
             element, anode, cathode = (_pick(row, headers, name) for name in ("element", "anode", "cathode"))
-            missing = [
-                label
-                for label, value in (("شماره المان", element), ("آند", anode), ("کاتد", cathode))
-                if not value
-            ]
-            if missing:
+            if not anode or not cathode:
+                missing = [
+                    label
+                    for label, value in (("آند", anode), ("کاتد", cathode))
+                    if not value
+                ]
                 rejected.append(_reject(offset, "ناقص است: " + "، ".join(missing)))
             else:
                 parsed.append({"row": offset, "element": element, "anode": anode, "cathode": cathode, "day": day})
@@ -736,8 +736,11 @@ def _drop_duplicates(
     if slot == "membrane":
         key_of = lambda item: _compact_header(item["membrane_type"])
         label = "نوع ممبراین"
-    elif slot in ("pickup", "disassemble", "tafkik", "qc", "ready"):
+    elif slot in ("pickup", "disassemble", "qc", "ready"):
         key_of = lambda item: compact_nr(item["element"])
+        label = "شماره المان"
+    elif slot == "tafkik":
+        key_of = lambda item: compact_nr(item.get("element")) or (compact_nr(item.get("anode")), compact_nr(item.get("cathode")))
         label = "شماره المان"
     elif slot == "packed":
         key_of = lambda item: (item["kind"], compact_nr(item["serial"]))
@@ -785,6 +788,8 @@ def _row_day(row: tuple[Any, ...], headers: dict[str, int]) -> tuple[date | None
 
 
 def _accept(book: _Book, slot: str, parsed: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    if slot == "tafkik":
+        _fill_tafkik_elements(book, parsed)
     accepted: list[dict[str, Any]] = []
     rejected: list[dict[str, Any]] = []
     for item in parsed:
@@ -816,19 +821,43 @@ def _screen(book: _Book, slot: str, item: dict[str, Any]) -> str | None:
     return _screen_serial(book, item["kind"], item["serial"])
 
 
+def _installations(book: _Book, element_nr: str) -> list[models.Element]:
+    if not hasattr(book, "_by_nr"):
+        grouped: dict[str, list[models.Element]] = {}
+        for el in book.db.query(models.Element).all():
+            key = compact_nr(el.element_nr)
+            if key:
+                grouped.setdefault(key, []).append(el)
+        book._by_nr = grouped
+    return book._by_nr.get(compact_nr(element_nr), [])
+
+
+def _taken_apart(el: models.Element) -> bool:
+    """A dismantle date before the element was commissioned is not a real disassembly."""
+    if el.disassembly_date is None:
+        return False
+    start = el.commissioning_date or el.assembly_date
+    if start is not None and el.disassembly_date < start:
+        return False
+    return True
+
+
+def _current_element(book: _Book, element_nr: str) -> models.Element | None:
+    """The installation still on a cell, if this number has one. Otherwise the latest life."""
+    rows = _installations(book, element_nr)
+    open_rows = [el for el in rows if el.disassembly_date is None]
+    pool = open_rows or rows
+    if not pool:
+        return None
+    return max(pool, key=lambda el: (str(el.commissioning_date or el.assembly_date or ""), el.id or 0))
+
+
 def _screen_pickup(book: _Book, element: str) -> str | None:
-    el = book.elements.get(compact_nr(element))
+    el = _current_element(book, element)
     if el is None:
         return "شماره المان در اطلاعات المان‌ها نیست"
-    base = _base_state(el)
-    if base == "disassembled":
+    if _taken_apart(el):
         return "این المان دمونتاژ شده و دیگر منتظر انتقال به سل‌شاپ نیست"
-    if base == "in_service":
-        return "این المان هنوز در سرویس است و تاریخ خروج ندارد"
-    if base == "installed":
-        return "این المان روی الکترولایزر است و تاریخ خروج ندارد"
-    if base != "decommissioned":
-        return "این المان از مدار خارج نشده است"
     shop = book.shop.get(compact_nr(element))
     if shop is not None and shop.note == marker_of("disassemble"):
         return "این المان در فایل منتظر دمونتاژ ثبت شده است"
@@ -859,7 +888,9 @@ def _screen_disassemble(book: _Book, element: str) -> str | None:
 
 
 def _screen_tafkik(book: _Book, item: dict[str, Any]) -> str | None:
-    el = book.elements.get(compact_nr(item["element"]))
+    if not item.get("element") and not item.get("element_id"):
+        return None
+    el = _tafkik_element(book, item)
     if el is None:
         return "شماره المان در اطلاعات المان‌ها نیست"
     if _base_state(el) != "disassembled":
@@ -871,6 +902,35 @@ def _screen_tafkik(book: _Book, item: dict[str, Any]) -> str | None:
     if existing is not None and book.marker not in (existing.last_note or ""):
         if _part_conflict(existing.anode_nr, item["anode"]) or _part_conflict(existing.cathode_nr, item["cathode"]):
             return "فرآیند بازرسی باز این المان شماره قطعه دیگری دارد"
+    return None
+
+
+def _fill_tafkik_elements(book: _Book, parsed: list[dict[str, Any]]) -> None:
+    """The official sheet lists anode and cathode, not the element. Use the disassembled installation of that pair."""
+    from .warehouse import _life_key
+
+    pairs: dict[tuple[str, str], list[models.Element]] = {}
+    for el in book.db.query(models.Element).all():
+        key = (compact_nr(el.anode_nr), compact_nr(el.cathode_nr))
+        if key[0] and key[1]:
+            pairs.setdefault(key, []).append(el)
+    for item in parsed:
+        if item.get("element"):
+            continue
+        hits = pairs.get((compact_nr(item.get("anode")), compact_nr(item.get("cathode")))) or []
+        dismantled = [el for el in hits if el.disassembly_date is not None]
+        if not dismantled:
+            continue
+        best = max(dismantled, key=_life_key)
+        item["element"] = best.element_nr
+        item["element_id"] = best.id
+
+
+def _tafkik_element(book: _Book, item: dict[str, Any]) -> models.Element | None:
+    if item.get("element_id"):
+        return book.db.get(models.Element, item["element_id"])
+    if item.get("element"):
+        return book.elements.get(compact_nr(item["element"]))
     return None
 
 
@@ -1147,7 +1207,15 @@ def _write(book: _Book, slot: str, accepted: list[dict[str, Any]]) -> int:
 
 def _write_pickup(book: _Book, accepted: list[dict[str, Any]]) -> int:
     for item in accepted:
-        el = book.elements[compact_nr(item["element"])]
+        el = _current_element(book, item["element"])
+        if el is None:
+            continue
+        day = item.get("day") or _as_date(el.decommissioning_date) or date.today()
+        if not _taken_apart(el):
+            el.disassembly_date = None
+            el.decommissioning_date = day
+        if item.get("reason"):
+            el.decommission_reason = str(item["reason"])[:200]
         shop = book.shop.get(compact_nr(item["element"]))
         if shop is not None:
             book.db.add(
@@ -1261,9 +1329,13 @@ def _stage_stamp(el: models.Element, day: date | None) -> datetime:
 def _write_tafkik(book: _Book, accepted: list[dict[str, Any]]) -> int:
     written = 0
     for item in accepted:
-        el = book.elements[compact_nr(item["element"])]
+        el = _tafkik_element(book, item)
         anode = book.ensure("anode", item["anode"])
         cathode = book.ensure("cathode", item["cathode"])
+        if el is None:
+            _open_piece_inspection(book, anode, cathode, item.get("day"))
+            written += 1
+            continue
         if not (el.anode_nr or "").strip():
             el.anode_nr = anode
         if not (el.cathode_nr or "").strip():
@@ -1277,37 +1349,46 @@ def _write_tafkik(book: _Book, accepted: list[dict[str, Any]]) -> int:
             written += 1
             continue
         day = item.get("day") or _event_date(el) or date.today()
-        seq, code = _fresh_code(book.db, WfInspectionRequest, "DS", day)
-        request = WfInspectionRequest(
-            code=code,
-            seq=seq,
-            status="await_inspection",
-            element_nr=(el.element_nr or item["element"])[:50],
-            element_id=el.id,
-            electrolyzer=el.electrolyzer,
-            position=el.position,
-            anode_nr=anode,
-            cathode_nr=cathode,
-            membrane_nr=el.membrane_nr,
-            disassembly_date=_as_date(el.disassembly_date),
-            reason=(el.decommission_reason or None),
-            last_note=book.marker,
-            created_by_name=book.user_name,
-            created_at=datetime.now(),
-            updated_at=datetime.now(),
-        )
-        book.db.add(request)
-        book.db.flush()
+        request = _new_inspection(book, day, el.element_nr or item["element"], el.id, el.electrolyzer, el.position, anode, cathode, el.membrane_nr, _as_date(el.disassembly_date), el.decommission_reason)
         book.open_inspection[compact_nr(request.element_nr)] = request
-        _announce(
-            book,
-            "inspection",
-            request,
-            [("created", None, "await_request"), ("send", "await_request", "await_inspection")],
-            ["inspection", "process"],
-        )
         written += 1
     return written
+
+
+def _open_piece_inspection(book: _Book, anode: str, cathode: str, day: date | None) -> None:
+    _new_inspection(book, day or date.today(), None, None, None, None, anode, cathode, None, None, None)
+
+
+def _new_inspection(book, day, element, element_id, electrolyzer, position, anode, cathode, membrane, disassembly, reason):
+    seq, code = _fresh_code(book.db, WfInspectionRequest, "DS", day)
+    request = WfInspectionRequest(
+        code=code,
+        seq=seq,
+        status="await_inspection",
+        element_nr=(element or "")[:50] or None,
+        element_id=element_id,
+        electrolyzer=electrolyzer,
+        position=position,
+        anode_nr=anode,
+        cathode_nr=cathode,
+        membrane_nr=membrane,
+        disassembly_date=disassembly,
+        reason=(reason or None),
+        last_note=book.marker,
+        created_by_name=book.user_name,
+        created_at=datetime.now(),
+        updated_at=datetime.now(),
+    )
+    book.db.add(request)
+    book.db.flush()
+    _announce(
+        book,
+        "inspection",
+        request,
+        [("created", None, "await_request"), ("send", "await_request", "await_inspection")],
+        ["inspection", "process"],
+    )
+    return request
 
 
 def _open_inspection(book: _Book, element: str) -> WfInspectionRequest | None:
