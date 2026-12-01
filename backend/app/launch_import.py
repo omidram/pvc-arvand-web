@@ -534,6 +534,50 @@ def _position_slot(filename: str) -> str | None:
     return None
 
 
+def clear_old_flows(progress=None) -> list[dict[str, int | str]]:
+    """Delete old workflow queues and the cartable. Shutdowns, voltage, lab and Assembly Data stay."""
+    from sqlalchemy import text
+
+    from .database import engine
+    from .element_dashboard import clear_cache
+
+    keep = {"wf_settings", "wf_planner_people"}
+    extra = (
+        "element_shop_events",
+        "element_shop_states",
+        "electrode_segregations",
+        "membrane_stock_moves",
+        "membrane_stock",
+        "anode_recoating",
+        "cathode_recoating",
+        "wh_lifecycle_events",
+        "wh_element_states",
+        "assembly_inspection_reports",
+    )
+    with engine.connect() as probe:
+        names = {row[0] for row in probe.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
+    tables: list[str] = []
+    seen: set[str] = set()
+    dynamic = sorted(name for name in names if name.startswith("wf_") and name not in keep)
+    for table in (*dynamic, *extra):
+        if table in names and table not in seen:
+            tables.append(table)
+            seen.add(table)
+    removed: list[dict[str, int | str]] = []
+    total = max(len(tables), 1)
+    with engine.begin() as conn:
+        conn.execute(text("PRAGMA foreign_keys=OFF"))
+        for index, table in enumerate(tables, start=1):
+            count = int(conn.execute(text(f"SELECT count(*) FROM {table}")).scalar() or 0)
+            if progress:
+                progress(table, index, total)
+            conn.execute(text(f"DELETE FROM {table}"))
+            removed.append({"table": table, "removed": count})
+        conn.execute(text("PRAGMA foreign_keys=ON"))
+    clear_cache()
+    return removed
+
+
 def _sync_links(db: Session, progress=None) -> dict[str, int]:
     from .relationship_audit import sync_linked_fields
 

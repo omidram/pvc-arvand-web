@@ -138,24 +138,39 @@ export const launchImportApi = {
     slot: string,
     file: File,
     dryRun: boolean,
-  ): Promise<{
-    ok: boolean;
-    dry_run: boolean;
-    slot: string | null;
-    accepted: number;
-    rejected: { row: number; message: string; value?: string }[];
-    rejected_count: number;
-    error: string | null;
-    links?: { renamed_rows: number; created_masters: number; masters_filled: number; groups_aligned: number };
-  }> => {
+    onUpload?: (loaded: number, total: number) => void,
+  ): Promise<{ job_id: string }> => {
     const form = new FormData();
     form.append("file", file);
     const { data } = await apiClient.post(`/launch-import/${slot}`, form, {
       params: { dry_run: dryRun },
       headers: { "Content-Type": "multipart/form-data" },
+      onUploadProgress: (event) => {
+        if (onUpload && event.total) onUpload(event.loaded, event.total);
+      },
     });
     return data;
   },
+  job: async (jobId: string): Promise<{
+    id: string;
+    state: "running" | "done" | "error";
+    label: string;
+    done: number;
+    total: number;
+    result: {
+      ok: boolean;
+      dry_run?: boolean;
+      accepted?: number;
+      rejected?: { row: number; message: string; value?: string }[];
+      rejected_count?: number;
+      error?: string | null;
+      links?: { renamed_rows: number; created_masters: number; masters_filled: number; groups_aligned: number };
+      tables?: { table: string; removed: number }[];
+      removed?: number;
+    } | null;
+    error: string | null;
+  }> => (await apiClient.get(`/launch-import/jobs/${jobId}`)).data,
+  clearFlows: async (): Promise<{ job_id: string }> => (await apiClient.post("/launch-import/clear-flows")).data,
 };
 
 export const settingsApi = {

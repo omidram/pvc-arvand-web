@@ -1558,6 +1558,11 @@ const en = {
       saved: "Written.",
       idle: "Choose the matching Excel file.",
       failed: "The file was not accepted. Try again.",
+      uploading: "Uploading the file",
+      working: "Working…",
+      clear: "Clear old flows and cartable",
+      clearing: "Clearing old flows",
+      cleared: "Old flows removed ({n} rows). Shutdowns, voltage, lab and Assembly Data were kept.",
       links: "Links aligned: {renamed} spellings, {masters} new master rows, {filled} blank coatings or types, {groups} groups.",
       more: "and {count} more",
       slots: {
@@ -4730,6 +4735,11 @@ const fa: DeepPartialStrings<typeof en> = {
       saved: "نوشته شد.",
       idle: "فایل اکسل همین بخش را انتخاب کنید.",
       failed: "فایل پذیرفته نشد. دوباره تلاش کنید.",
+      uploading: "در حال فرستادن فایل",
+      working: "در حال کار…",
+      clear: "پاک کردن فلو و کارتابل قدیمی",
+      clearing: "در حال پاک کردن فلوهای قدیمی",
+      cleared: "فلوهای قدیمی پاک شد ({n} ردیف). شات‌دان، ولتاژ، آزمایشگاه و اسمبل‌دیتا ماند.",
       links: "رابطه‌ها هم‌تراز شد: {renamed} املا، {masters} شناسنامهٔ تازه، {filled} پوشش یا نوع خالی، {groups} گروه.",
       more: "و {count} مورد دیگر",
       slots: {

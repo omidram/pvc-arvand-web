@@ -14,36 +14,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-from sqlalchemy import text  # noqa: E402
-
-from app.database import SessionLocal, engine  # noqa: E402
-from app.launch_import import file_matches, import_launch_workbook  # noqa: E402
-
-# Queues the new position files own. Shutdowns, voltage, lab, and elements stay.
-WIPE = (
-    "wf_notifications",
-    "wf_events",
-    "wf_work_order_labors",
-    "wf_work_orders",
-    "wf_coating_items",
-    "wf_coating_packages",
-    "wf_coating_batches",
-    "wf_purchase_items",
-    "wf_purchases",
-    "wf_assemble_requests",
-    "wf_inspection_requests",
-    "wf_cell_requests",
-    "element_shop_events",
-    "element_shop_states",
-    "electrode_segregations",
-    "membrane_stock_moves",
-    "membrane_stock",
-    "anode_recoating",
-    "cathode_recoating",
-    "wh_lifecycle_events",
-    "wh_element_states",
-    "assembly_inspection_reports",
-)
+from app.database import SessionLocal  # noqa: E402
+from app.launch_import import clear_old_flows, file_matches, import_launch_workbook  # noqa: E402
 
 SLOT_FILES = (
     ("elements", "مونتاژ"),
@@ -74,9 +46,6 @@ def _slot_for(path: Path) -> str | None:
     return None
 
 
-KEEP_WF = {"wf_settings", "wf_planner_people"}
-
-
 def _bar(label: str, done: int, total: int) -> None:
     total = max(total, 1)
     done = min(max(done, 0), total)
@@ -92,25 +61,9 @@ def show_progress(label: str, done: int, total: int) -> None:
 
 
 def wipe() -> None:
-    with engine.connect() as probe:
-        names = {row[0] for row in probe.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
-    tables: list[str] = []
-    seen: set[str] = set()
-    dynamic = sorted(name for name in names if name.startswith("wf_") and name not in KEEP_WF)
-    for table in (*WIPE, *dynamic):
-        if table in names and table not in seen:
-            tables.append(table)
-            seen.add(table)
-    print(f"clear {len(tables)} old flow tables", flush=True)
-    with engine.begin() as conn:
-        conn.execute(text("PRAGMA foreign_keys=OFF"))
-        total = len(tables)
-        for index, table in enumerate(tables, start=1):
-            count = conn.execute(text(f"SELECT count(*) FROM {table}")).scalar() or 0
-            _bar(f"clear {table}", index, total)
-            conn.execute(text(f"DELETE FROM {table}"))
-            print(f"    {table}: {count} rows removed", flush=True)
-        conn.execute(text("PRAGMA foreign_keys=ON"))
+    rows = clear_old_flows(show_progress)
+    for row in rows:
+        print(f"    {row['table']}: {row['removed']} rows removed", flush=True)
 
 
 REQUIRED = (
