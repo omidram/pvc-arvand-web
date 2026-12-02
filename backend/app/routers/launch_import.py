@@ -15,6 +15,7 @@ from ..models import User
 router = APIRouter(prefix="/launch-import", tags=["launch-import"])
 
 _lock = threading.Lock()
+_import_lock = threading.Lock()
 _jobs: dict[str, dict] = {}
 
 
@@ -94,6 +95,11 @@ async def launch_import(
     job = _start(filename or slot)
 
     def run() -> None:
+        if not _import_lock.acquire(blocking=False):
+            with _lock:
+                job["state"] = "error"
+                job["error"] = "یک بارگذاری دیگر هنوز تمام نشده. صبر کنید تا نوار پایین صفحه تمام شود."
+            return
         db = SessionLocal()
         try:
             result = import_launch_workbook(
@@ -109,6 +115,8 @@ async def launch_import(
                 job["result"] = result
                 job["state"] = "done"
                 job["done"] = job["total"]
+                if result.get("error"):
+                    job["error"] = result.get("error")
         except Exception as exc:
             db.rollback()
             with _lock:
@@ -116,6 +124,7 @@ async def launch_import(
                 job["error"] = str(exc)
         finally:
             db.close()
+            _import_lock.release()
 
     threading.Thread(target=run, name=f"launch-{slot}", daemon=True).start()
     return {"job_id": job["id"]}

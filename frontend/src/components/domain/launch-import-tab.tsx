@@ -39,6 +39,16 @@ type Result = {
   removed?: number;
 };
 
+function errorText(err: unknown, fallback: string): string {
+  if (err && typeof err === "object" && "response" in err) {
+    const data = (err as { response?: { data?: { detail?: unknown; error?: unknown } } }).response?.data;
+    if (typeof data?.detail === "string" && data.detail) return data.detail;
+    if (typeof data?.error === "string" && data.error) return data.error;
+  }
+  if (err instanceof Error && err.message && err.message !== "failed") return err.message;
+  return fallback;
+}
+
 function ProgressBar({ pct, label }: { pct: number; label: string }) {
   const width = Math.max(0, Math.min(100, pct));
   return (
@@ -91,8 +101,8 @@ export function LaunchImportTab() {
       const result = await watchJob(started.job_id, (pct, label) => setProgress({ pct, label }), 5);
       setCleared(t("settings.launch.cleared", { n: result.removed ?? 0 }));
       await queryClient.invalidateQueries({ queryKey: ["wf"] });
-    } catch {
-      setClearError(t("settings.launch.failed"));
+    } catch (err) {
+      setClearError(errorText(err, t("settings.launch.failed")));
     } finally {
       setClearing(false);
       setProgress(null);
@@ -146,9 +156,8 @@ function SlotCard({ slot }: { slot: Slot }) {
       const next = await watchJob(started.job_id, (pct, label) => setProgress({ pct, label }), 35);
       setResult(next);
       if (!dryRun) await queryClient.invalidateQueries({ queryKey: ["wf"] });
-    } catch {
-      setResult(null);
-      setFailed(t("settings.launch.failed"));
+    } catch (err) {
+      setFailed(errorText(err, t("settings.launch.failed")));
     } finally {
       setBusy("");
       setProgress(null);
