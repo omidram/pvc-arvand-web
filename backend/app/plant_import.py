@@ -1125,7 +1125,8 @@ def _assembly_columns(header: list[Any], sub: list[Any] | None) -> dict[str, Any
             or ("الکترولایزر" in key and "موقعیت" not in key and "تاریخ" not in key)
         ),
         "position": find(lambda key: "موقعیت" in key or key in {"position", "p"}),
-        "coating": find(lambda key: "پوشش" in key),
+        # This workbook names the coating-company column «وضعیت», not «پوشش».
+        "coating": find(lambda key: "پوشش" in key) or (status_cols[0] if status_cols else None),
         "status": find(lambda key: "وضعیتفعلی" in key or key in {"وضعیتفعلیالمان", "status"}),
         # Exact «توضیحات» / reason — not «توضیحات آند|کاتد».
         "notes": find(
@@ -1279,9 +1280,122 @@ def _parse_assembly_sheet(
                     anode_coating and cathode_coating and anode_coating != cathode_coating
                 ),
                 "write_coatings": bool(anode_coating or cathode_coating),
+                "coating_raw": None if profile == "c90_final" else _clean_code(coating_raw),
             }
         )
     return elements
+
+
+_MONTAGE_ORIGINAL = "original(دنورا)"
+_MONTAGE_DENORA = "دنورا"
+_MONTAGE_DENORA_ALT = "دنوار"
+_MONTAGE_PARTO = "پرتو صنعت پاژ"
+_MONTAGE_SPLIT_RE = re.compile(
+    r"^(آند|کاتد)\s*(.+?)\s*(?:-|–|ـ|\s+و\s+)\s*(آند|کاتد)\s*(.+)$",
+    re.I,
+)
+_MONTAGE_SHARED_RE = re.compile(r"^آند\s*و\s*کاتد\s*(.+)$", re.I)
+
+
+def _montage_fold(text: str) -> str:
+    text = text.replace("ي", "ی").replace("ك", "ک").replace("کاند", "کاتد")
+    text = text.replace("وکاتد", "و کاتد").replace("وآند", "و آند")
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _montage_split(raw: str) -> tuple[str, str]:
+    text = _montage_fold(raw or "")
+    if not text:
+        return "", ""
+    matched = _MONTAGE_SPLIT_RE.match(text)
+    if matched and matched.group(1) != matched.group(3):
+        parts = {matched.group(1): matched.group(2).strip(), matched.group(3): matched.group(4).strip()}
+        return parts.get("آند", ""), parts.get("کاتد", "")
+    matched = _MONTAGE_SHARED_RE.match(text)
+    if matched:
+        rest = matched.group(1).strip()
+        return rest, rest
+    if text.startswith("آند و کاتد"):
+        rest = re.sub(r"^آند\s*و\s*کاتد\s*", "", text).strip()
+        return rest, rest
+    return text, text
+
+
+def _montage_company(phrase: str, *, serial: str, when: str, history: dict[str, list]) -> tuple[str, str | None]:
+    """The coating company for one electrode, plus any phrase that stays in the remark."""
+    from .coating_names import company_of
+
+    text = _montage_fold(phrase or "")
+    if not text:
+        return _MONTAGE_DENORA, _MONTAGE_ORIGINAL
+    if "نسل چهار" in text or "نسل چهارم" in text:
+        return _MONTAGE_PARTO, text
+    if re.search(r"\bxrf\b", text, flags=re.I) or "ایکس آر اف" in text:
+        return _MONTAGE_DENORA, text
+    if "خریداری" in text:
+        return _MONTAGE_DENORA, text
+    if "تعمیر" in text:
+        return _MONTAGE_DENORA, text
+    if ("لوز" in text or "فلنج" in text) and re.search(r"\bdc\b", text, flags=re.I):
+        return _MONTAGE_DENORA, text
+    if "چینی" in text or text.strip() in {"چین", "چینی"} or re.search(r"(?<![ا-ی])چین(?![ا-ی])", text):
+        return _MONTAGE_DENORA, text
+    bare = text.strip()
+    if bare.upper() in {"NEW", "جدید"} or ("جدید" in bare and "قابل" not in bare):
+        return _MONTAGE_DENORA, text
+    if "تست بدنه" in text or "قابل استفاده نو" in text or "دی مونتاژ" in text or "دی‌مونتاژ" in text:
+        earlier = [item for item in history.get(serial, []) if item[0] < when] if serial and when else []
+        if earlier:
+            company, note = max(earlier, key=lambda item: item[0])[1:]
+            return company_of(company) or _MONTAGE_DENORA, _join_remark(note, text)
+        return _MONTAGE_DENORA, _MONTAGE_ORIGINAL
+    low = bare.casefold()
+    if low in {"original", "اورجینال", "اوریجینال"} or low.startswith("original("):
+        return _MONTAGE_DENORA, None
+    if "دنورا" in text or "دنوار" in text:
+        core = _montage_fold(re.sub(r"^(آند|کاتد)\s*", "", text))
+        if core in {_MONTAGE_DENORA, _MONTAGE_DENORA_ALT} or re.fullmatch(rf"{_MONTAGE_DENORA}\s*(\(.*\))?", core):
+            return _MONTAGE_DENORA, text if core != _MONTAGE_DENORA else None
+        return _MONTAGE_DENORA, text
+    return company_of(text) or text, None
+
+
+def _apply_montage_coating_rules(elements: list[dict[str, Any]]) -> None:
+    """Resolve «شرکت پوشش دهنده» with the montage rules, oldest assembly date first."""
+    order = sorted(
+        range(len(elements)),
+        key=lambda index: (str(elements[index].get("assembly_date") or ""), index),
+    )
+    anode_hist: dict[str, list] = {}
+    cathode_hist: dict[str, list] = {}
+
+    def serial_of(value: Any) -> str:
+        return re.sub(r"\s+", "", str(value or "")).strip().upper()
+
+    for index in order:
+        item = elements[index]
+        if "coating_raw" not in item:
+            continue
+        raw = item.pop("coating_raw")
+        when = str(item.get("assembly_date") or "")
+        anode_part, cathode_part = _montage_split("" if raw is None else str(raw))
+        anode_serial = serial_of(item.get("anode_nr"))
+        cathode_serial = serial_of(item.get("cathode_nr"))
+        anode_company, anode_note = _montage_company(anode_part, serial=anode_serial, when=when, history=anode_hist)
+        cathode_company, cathode_note = _montage_company(cathode_part, serial=cathode_serial, when=when, history=cathode_hist)
+        item["anode_coating"] = anode_company[:100] if anode_company else None
+        item["cathode_coating"] = cathode_company[:100] if cathode_company else None
+        item["anode_remark"] = _join_remark(item.get("anode_remark"), anode_note)
+        item["cathode_remark"] = _join_remark(item.get("cathode_remark"), cathode_note)
+        item["coating_split"] = bool(
+            item["anode_coating"] and item["cathode_coating"] and item["anode_coating"] != item["cathode_coating"]
+        )
+        item["write_coatings"] = bool(item["anode_coating"] or item["cathode_coating"])
+        if when:
+            if anode_serial:
+                anode_hist.setdefault(anode_serial, []).append((when, anode_company, item["anode_remark"]))
+            if cathode_serial:
+                cathode_hist.setdefault(cathode_serial, []).append((when, cathode_company, item["cathode_remark"]))
 
 
 def parse_assembly_excel(
@@ -1310,6 +1424,8 @@ def parse_assembly_excel(
         wb.close()
     if not recognized:
         return {"elements": [], "recognized": False, "imported": 0}
+    if profile == "default":
+        _apply_montage_coating_rules(elements)
     if not elements:
         return {
             "elements": [],

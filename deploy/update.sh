@@ -409,6 +409,45 @@ fi
 if ! load_bundled_launch; then
   echo "ورود خودکار انجام نشد. برنامه با پایگاه قبلی بالا می‌آید." >&2
 fi
+
+load_assembly_coatings() {
+  local zip="$ROOT/docs/plant-data/launch/all-files.zip"
+  local stamp="$INSTANCE/launch-assembly-coatings.done"
+  local want="v2.99"
+  local py have
+  if [[ ! -f "$zip" ]]; then
+    echo "زیپ اسمبلی‌دیتا کنار برنامه نیست."
+    return 0
+  fi
+  have=""
+  if [[ -f "$stamp" ]]; then
+    have="$(tr -d '[:space:]' < "$stamp")"
+  fi
+  if [[ "$have" == "$want" ]]; then
+    echo "اسمبلی‌دیتا با قانون شرکت پوشش‌دهنده قبلاً وارد شده است."
+    return 0
+  fi
+  py="$(python_bin)"
+  [[ -n "$py" ]] || py="python3"
+  say "ورود دوبارهٔ اسمبلی‌دیتا با قانون شرکت پوشش‌دهنده"
+  export DATABASE_URL="sqlite:///${DB}"
+  export PYTHONUTF8=1
+  export PYTHONIOENCODING=utf-8
+  export LANG="${LANG:-C.UTF-8}"
+  export LC_ALL="${LC_ALL:-C.UTF-8}"
+  rm -f "$DB-wal" "$DB-shm"
+  if "$py" -u "$ROOT/backend/scripts/load_launch_day.py" --zip "$zip" --only elements; then
+    printf '%s\n' "$want" > "$stamp"
+    echo "اسمبلی‌دیتا و گروه‌ها از روی شرکت پوشش‌دهنده به‌روز شد."
+    return 0
+  fi
+  echo "ورود اسمبلی‌دیتا انجام نشد. صف‌ها و بقیهٔ جدول‌ها دست نخورده ماند." >&2
+  return 1
+}
+
+if ! load_assembly_coatings; then
+  echo "به‌روزرسانی شرکت پوشش‌دهنده انجام نشد. برنامه بالا می‌آید." >&2
+fi
 start_backend
 wait_http "http://127.0.0.1:${BACK_PORT}/health" || {
   echo "بک‌اند قبل از فرانت‌اند بالا نیامد. آخر لاگ:" >&2

@@ -115,7 +115,7 @@ def _soft(result: dict) -> bool:
     return "داده ندارد" in message
 
 
-def load_zip(zip_path: Path, *, plan_only: bool) -> int:
+def load_zip(zip_path: Path, *, plan_only: bool, only: str | None = None) -> int:
     from app.launch_import import plan_launch_zip, read_launch_zip
 
     if not zip_path.is_file():
@@ -134,7 +134,11 @@ def load_zip(zip_path: Path, *, plan_only: bool) -> int:
         for slot in REQUIRED
         if not any(row["slot"] == slot and row["state"] == "pending" for row in rows)
     ]
-    if missing:
+    if only:
+        if not any(row["slot"] == only and row["state"] == "pending" for row in rows):
+            print("این بخش در زیپ نیست:", only)
+            return 1
+    elif missing:
         print("این بخش‌ها در زیپ نیستند:", ", ".join(missing))
         return 1
     if plan_only:
@@ -146,9 +150,13 @@ def load_zip(zip_path: Path, *, plan_only: bool) -> int:
     except Exception as exc:
         print(f"آماده‌سازی جدول‌ها نشد: {exc}")
         return 1
-    print("wipe", flush=True)
-    wipe()
     pending = [(index, row) for index, row in enumerate(rows) if row["state"] == "pending"]
+    if only:
+        pending = [item for item in pending if item[1]["slot"] == only]
+        print(f"only {only}", flush=True)
+    else:
+        print("wipe", flush=True)
+        wipe()
     db = SessionLocal()
     failed = False
     try:
@@ -235,7 +243,8 @@ def main(paths: list[str]) -> int:
         if slot + 1 >= len(paths):
             print("مسیر فایل زیپ داده نشده.")
             return 1
-        return load_zip(Path(paths[slot + 1]), plan_only="--plan" in paths)
+        only = paths[paths.index("--only") + 1] if "--only" in paths and paths.index("--only") + 1 < len(paths) else None
+        return load_zip(Path(paths[slot + 1]), plan_only="--plan" in paths, only=only)
     if paths and paths[0] == "--dir":
         if len(paths) != 2 or not Path(paths[1]).is_dir():
             print("پوشه فایل‌های اکسل پیدا نشد.")
