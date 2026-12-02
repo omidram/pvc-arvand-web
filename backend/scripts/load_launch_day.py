@@ -237,7 +237,55 @@ def _finish(db, rows, blobs) -> None:
     print(f"  {len(saved)} tables written", flush=True)
 
 
+def load_tafkik_file(path: Path) -> int:
+    """Replace historical TAFKIK rows with the bundled workbook. Launch-file rows stay."""
+    from sqlalchemy import or_
+
+    from app import models
+    from app.plant_import import parse_tafkik_excel
+    from app.routers.segregation import apply_tafkik_records
+
+    if not path.is_file():
+        print(f"فایل تفکیک پیدا نشد: {path}")
+        return 1
+    parsed = parse_tafkik_excel(path.read_bytes())
+    records = parsed.get("records") or []
+    print(f"tafkik parsed {len(records)} sheets={parsed.get('sheet')}", flush=True)
+    if not records:
+        print("ردیف تفکیکی در فایل نیست.")
+        return 1
+    db = SessionLocal()
+    try:
+        removed = (
+            db.query(models.ElectrodeSegregation)
+            .filter(
+                or_(
+                    models.ElectrodeSegregation.remarks.is_(None),
+                    ~models.ElectrodeSegregation.remarks.contains("ACM-LAUNCH:"),
+                )
+            )
+            .delete(synchronize_session=False)
+        )
+        print(f"removed previous tafkik rows {removed}", flush=True)
+        db.flush()
+        result = apply_tafkik_records(db, records, commit=True)
+        print(f"written {result.get('imported_rows')}", flush=True)
+    except Exception as exc:
+        db.rollback()
+        print(f"ورود تفکیک نشد: {exc}", flush=True)
+        return 1
+    finally:
+        db.close()
+    return 0
+
+
 def main(paths: list[str]) -> int:
+    if "--tafkik" in paths:
+        slot = paths.index("--tafkik")
+        if slot + 1 >= len(paths):
+            print("مسیر فایل تفکیک داده نشده.")
+            return 1
+        return load_tafkik_file(Path(paths[slot + 1]))
     if "--zip" in paths:
         slot = paths.index("--zip")
         if slot + 1 >= len(paths):

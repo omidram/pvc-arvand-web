@@ -448,6 +448,45 @@ load_assembly_coatings() {
 if ! load_assembly_coatings; then
   echo "به‌روزرسانی شرکت پوشش‌دهنده انجام نشد. برنامه بالا می‌آید." >&2
 fi
+
+load_bundled_tafkik() {
+  local xlsx="$ROOT/docs/plant-data/TAFKIK.xlsx"
+  local stamp="$INSTANCE/launch-tafkik.sha"
+  local py have sum
+  if [[ ! -f "$xlsx" ]]; then
+    echo "فایل تفکیک کنار برنامه نیست."
+    return 0
+  fi
+  sum="$(sha256sum "$xlsx" | awk 'NR==1 {print $1}')"
+  have=""
+  if [[ -f "$stamp" ]]; then
+    have="$(tr -d '[:space:]' < "$stamp")"
+  fi
+  if [[ -n "$sum" && "$have" == "$sum" ]]; then
+    echo "همین فایل تفکیک قبلاً وارد پایگاه شده است."
+    return 0
+  fi
+  py="$(python_bin)"
+  [[ -n "$py" ]] || py="python3"
+  say "ورود فایل تفکیک"
+  export DATABASE_URL="sqlite:///${DB}"
+  export PYTHONUTF8=1
+  export PYTHONIOENCODING=utf-8
+  export LANG="${LANG:-C.UTF-8}"
+  export LC_ALL="${LC_ALL:-C.UTF-8}"
+  rm -f "$DB-wal" "$DB-shm"
+  if "$py" -u "$ROOT/backend/scripts/load_launch_day.py" --tafkik "$xlsx"; then
+    printf '%s\n' "$sum" > "$stamp"
+    echo "تفکیک وارد شد. ردیف‌های فایل‌های راه‌اندازی ماند."
+    return 0
+  fi
+  echo "ورود تفکیک انجام نشد. بقیهٔ پایگاه دست نخورده ماند." >&2
+  return 1
+}
+
+if ! load_bundled_tafkik; then
+  echo "به‌روزرسانی تفکیک انجام نشد. برنامه بالا می‌آید." >&2
+fi
 start_backend
 wait_http "http://127.0.0.1:${BACK_PORT}/health" || {
   echo "بک‌اند قبل از فرانت‌اند بالا نیامد. آخر لاگ:" >&2
