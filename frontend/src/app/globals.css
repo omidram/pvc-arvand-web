@@ -4413,6 +4413,32 @@ html[data-theme="dark"] .psm-gauge-track { stroke: #334155; }
   color: var(--win-navy);
   font-size: 0.82rem;
 }
+.vh-el-data {
+  margin-top: 0.85rem;
+}
+.vh-el-data h3 {
+  margin: 0 0 0.2rem;
+  color: var(--win-navy);
+  font-size: 0.95rem;
+}
+.vh-makeup {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 0.65rem;
+}
+.vh-makeup-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.vh-makeup-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.18rem 0;
+  border-bottom: 1px solid var(--win-border-shadow);
+  font-size: 12px;
+}
 .psm-elo-facts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));

@@ -1,5 +1,6 @@
 """Plant monitoring snapshot + configurable alert rules / inbox."""
 import json
+from collections import Counter
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -858,8 +859,12 @@ def cell_health_board(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-def _count_map(pairs: list) -> list[dict]:
-    return [{"label": label or "—", "count": int(count)} for label, count in pairs if count]
+def _value_counts(rows: list, attr: str) -> list[dict]:
+    counts: Counter[str] = Counter()
+    for row in rows:
+        label = str(getattr(row, attr) or "").strip() or "—"
+        counts[label] += 1
+    return [{"label": label, "count": count} for label, count in counts.most_common()]
 
 
 def _electrolyzer_aliases(el: str) -> list[str]:
@@ -906,7 +911,7 @@ def electrolyzer_properties(electrolyzer: str, db: Session = Depends(get_db)):
 
     elements = (
         db.query(models.Element)
-        .filter(func.upper(models.Element.electrolyzer) == el)
+        .filter(func.upper(models.Element.electrolyzer).in_([item.upper() for item in aliases]))
         .all()
     )
     active = [row for row in elements if row.disassembly_date is None and row.decommissioning_date is None]
@@ -918,29 +923,10 @@ def electrolyzer_properties(electrolyzer: str, db: Session = Depends(get_db)):
     }
     dol_values = [dol_for_element(row, windows) for row in active]
     dol_values = [value for value in dol_values if value is not None]
-    membrane_types = (
-        db.query(models.Element.membrane_type, func.count())
-        .filter(
-            func.upper(models.Element.electrolyzer) == el,
-            models.Element.disassembly_date.is_(None),
-            models.Element.decommissioning_date.is_(None),
-        )
-        .group_by(models.Element.membrane_type)
-        .order_by(func.count().desc())
-        .all()
-    )
-    coatings = (
-        db.query(models.Element.anode_coating, func.count())
-        .filter(
-            func.upper(models.Element.electrolyzer) == el,
-            models.Element.disassembly_date.is_(None),
-            models.Element.decommissioning_date.is_(None),
-        )
-        .group_by(models.Element.anode_coating)
-        .order_by(func.count().desc())
-        .limit(8)
-        .all()
-    )
+    membrane_types = _value_counts(active, "membrane_type")
+    membrane_uses = _value_counts(active, "membrane_remark")
+    anode_coatings = _value_counts(active, "anode_coating")
+    cathode_coatings = _value_counts(active, "cathode_coating")
     recent_installs = sorted(
         active,
         key=lambda row: (_stamp(row.commissioning_date or row.assembly_date), row.id or 0),
@@ -1011,8 +997,10 @@ def electrolyzer_properties(electrolyzer: str, db: Session = Depends(get_db)):
             "empty_positions": max(0, 168 - len(occupied)),
             "dismantled": len(dismantled),
             "avg_dol_days": round(sum(dol_values) / len(dol_values)) if dol_values else None,
-            "membrane_types": _count_map(membrane_types),
-            "anode_coatings": _count_map(coatings),
+            "membrane_types": membrane_types,
+            "membrane_uses": membrane_uses,
+            "anode_coatings": anode_coatings,
+            "cathode_coatings": cathode_coatings,
         },
         "normalization": None
         if norm is None

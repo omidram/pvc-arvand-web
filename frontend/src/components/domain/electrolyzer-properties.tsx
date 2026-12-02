@@ -70,6 +70,49 @@ function ElementTable({
   );
 }
 
+function CountList({ title, rows }: { title: string; rows: { label: string; count: number }[] }) {
+  const { t } = useI18n();
+  return (
+    <section className="psm-elo-section">
+      <h4>{title}</h4>
+      {rows.length === 0 ? <p className="psm-muted">{t("monitoring.noElectrolyzerData")}</p> : null}
+      <ul className="vh-makeup-list">
+        {rows.map((row) => (
+          <li key={`${title}-${row.label}`}>
+            <span>{row.label}</span>
+            <b>{formatNumber(row.count, 0)}</b>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+export function ElectrolyzerDataPanel({ name }: { name: string }) {
+  const { t } = useI18n();
+  const query = useQuery({
+    queryKey: ["monitoring", "electrolyzer", name],
+    queryFn: () => monitoringApi.electrolyzer({ electrolyzer: name }),
+  });
+  if (query.isLoading) return <LoadingState />;
+  if (query.isError || !query.data) return <ErrorState message={(query.error as Error)?.message || "Error"} />;
+  const summary = query.data.summary;
+  return (
+    <div className="vh-el-data">
+      <h3>
+        {t("monitoring.electrolyzerData")} · {name}
+      </h3>
+      <p className="mb-2 text-xs text-[var(--win-muted)]">{t("monitoring.electrolyzerDataHelp")}</p>
+      <div className="vh-makeup">
+        <CountList title={t("monitoring.membraneTypes")} rows={summary.membrane_types || []} />
+        <CountList title={t("monitoring.membraneUse")} rows={summary.membrane_uses || []} />
+        <CountList title={t("monitoring.anodeCompanies")} rows={summary.anode_coatings || []} />
+        <CountList title={t("monitoring.cathodeCompanies")} rows={summary.cathode_coatings || []} />
+      </div>
+    </div>
+  );
+}
+
 export function ElectrolyzerPropertiesPanel({ name }: { name: string }) {
   const { t } = useI18n();
   const query = useQuery({

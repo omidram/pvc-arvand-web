@@ -12,6 +12,7 @@ import { useCalendar } from "@/lib/calendar/context";
 import { formatDate } from "@/lib/utils";
 import { monthStartIso, todayIsoLocal } from "@/lib/date-range";
 import { CellPropertiesPanel } from "@/components/domain/cell-dossier";
+import { ElectrolyzerDataPanel } from "@/components/domain/electrolyzer-properties";
 import { MonitoringExport } from "@/components/domain/export-buttons";
 
 const SPANS = [
@@ -304,6 +305,7 @@ export function VoltageHistoryDialog({
           </div>
         </>
       ) : null}
+      <ElectrolyzerDataPanel name={electrolyzer} />
     </Modal>
   );
 }

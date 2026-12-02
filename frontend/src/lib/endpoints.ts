@@ -1780,7 +1780,9 @@ export interface ElectrolyzerProperties {
     dismantled: number;
     avg_dol_days: number | null;
     membrane_types: { label: string; count: number }[];
+    membrane_uses?: { label: string; count: number }[];
     anode_coatings: { label: string; count: number }[];
+    cathode_coatings?: { label: string; count: number }[];
   };
   normalization: {
     date: string | null;
