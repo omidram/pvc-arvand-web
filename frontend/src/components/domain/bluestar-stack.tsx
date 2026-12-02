@@ -38,6 +38,8 @@ export function BluestarStack({
   const unique = new Map<number, BluestarCell>();
   for (const cell of cells) unique.set(cell.position, cell);
   const ordered = [...unique.values()].sort((a, b) => a.position - b.position);
+  const firstPos = ordered[0]?.position;
+  const lastPos = ordered[ordered.length - 1]?.position;
   const racks = RACKS.map((rack) => ({
     ...rack,
     cells: ordered.filter((cell) => cell.position >= rack.start && cell.position <= rack.end),
@@ -63,43 +65,62 @@ export function BluestarStack({
               : `${t(rack.id === "1" ? "monitoring.rack1" : "monitoring.rack2")} · ${rack.start}–${rack.end}`}
           </header>
           <div className="bs-chain">
-            {rack.cells.map((cell, index) => {
-              const last = index === rack.cells.length - 1;
+            {rack.cells.map((cell) => {
+              const last = cell.position === lastPos;
               const piece = short(cell.elementNr, 14) || "—";
               const volts = cell.voltage != null ? Number(cell.voltage).toFixed(2) : "";
               const hasMembrane = Boolean((cell.membraneType || "").trim() || (cell.membraneNr || "").trim());
+              const end =
+                cell.position === firstPos && cell.position !== lastPos
+                  ? "anode"
+                  : cell.position === lastPos && cell.position !== firstPos
+                    ? "cathode"
+                    : "both";
+              const membraneBody = (
+                <>
+                  <b>M</b>
+                  <strong>{short(cell.membraneType, 9) || t("arrangement.membraneEmpty")}</strong>
+                  {cell.membraneNr ? <small>{short(cell.membraneNr, 10)}</small> : null}
+                </>
+              );
               return (
-                <div key={cell.position} className="bs-unit">
+                <div key={cell.position} className={`bs-unit${last ? " is-last" : ""}`}>
                   <button
                     type="button"
-                    className={`bs-plate is-${cell.severity || (cell.occupied ? "occupied" : "empty")}${cell.selected ? " is-on" : ""}`}
+                    className={`bs-plate is-${end} is-${cell.severity || (cell.occupied ? "occupied" : "empty")}${cell.selected ? " is-on" : ""}`}
                     onClick={() => onSelect(cell.position)}
                     title={`${cell.position} · ${cell.elementNr || "—"} · A ${cell.anodeNr || "—"} · C ${cell.cathodeNr || "—"}`}
                   >
-                    <span className="bs-face is-a">
-                      <b>A</b>
-                      {cell.anodeNr ? <small>{short(cell.anodeNr, 7)}</small> : null}
-                    </span>
+                    {end === "cathode" ? null : (
+                      <span className="bs-face is-a">
+                        <b>A</b>
+                        {cell.anodeNr ? <small>{short(cell.anodeNr, 7)}</small> : null}
+                      </span>
+                    )}
                     <span className="bs-core">
                       <em>{cell.position}</em>
                       <b>{voltage ? volts || "—" : piece}</b>
                       {voltage && cell.elementNr ? <small>{piece}</small> : null}
                     </span>
-                    <span className="bs-face is-c">
-                      <b>C</b>
-                      {cell.cathodeNr ? <small>{short(cell.cathodeNr, 7)}</small> : null}
-                    </span>
+                    {end === "anode" ? null : (
+                      <span className="bs-face is-c">
+                        <b>C</b>
+                        {cell.cathodeNr ? <small>{short(cell.cathodeNr, 7)}</small> : null}
+                      </span>
+                    )}
                   </button>
-                  {last ? null : (
+                  {last ? <span className="bs-mem is-spacer" aria-hidden /> : voltage ? (
+                    <div className={`bs-mem${hasMembrane ? " has-mem" : ""}`} aria-hidden>
+                      {membraneBody}
+                    </div>
+                  ) : (
                     <button
                       type="button"
                       className={`bs-mem${hasMembrane ? " has-mem" : ""}${cell.membraneSelected ? " is-on" : ""}`}
                       onClick={() => (onSelectMembrane ? onSelectMembrane(cell.position) : onSelect(cell.position))}
                       title={`${t("arrangement.membraneBetween")}: ${cell.membraneType || "—"} ${cell.membraneNr || ""}`}
                     >
-                      <b>M</b>
-                      <strong>{short(cell.membraneType, 9) || t("arrangement.membraneEmpty")}</strong>
-                      {cell.membraneNr ? <small>{short(cell.membraneNr, 10)}</small> : null}
+                      {membraneBody}
                     </button>
                   )}
                 </div>

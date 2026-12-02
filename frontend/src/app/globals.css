@@ -6746,11 +6746,21 @@ html[data-theme="dark"] .er-cells-chip.is-danger { background: #7f1d1d; border-c
 .bs-legend i.is-c { background: #0284c7; }
 .bs-legend i.is-m { background: #0f766e; }
 .bs-rack header { margin-bottom: 0.35rem; color: var(--win-navy); font-size: 12px; font-weight: 700; }
-.bs-chain { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px 0; }
-.bs-unit { display: flex; align-items: stretch; }
+.bs-chain {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.bs-unit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 74px;
+  gap: 4px;
+  align-items: stretch;
+  min-width: 0;
+}
 .bs-plate {
   display: grid;
-  grid-template-columns: 34px minmax(64px, 1fr) 34px;
+  grid-template-columns: 36px minmax(0, 1fr) 36px;
   min-height: 70px;
   border: 1px solid #94a3b8;
   border-radius: 8px;
@@ -6776,6 +6786,8 @@ html[data-theme="dark"] .er-cells-chip.is-danger { background: #7f1d1d; border-c
   writing-mode: horizontal-tb;
   line-height: 1;
 }
+.bs-plate.is-anode { grid-template-columns: 36px minmax(0, 1fr); }
+.bs-plate.is-cathode { grid-template-columns: minmax(0, 1fr) 36px; }
 .bs-face b { font-size: 13px; font-weight: 800; }
 .bs-face small { max-width: 32px; overflow: hidden; text-overflow: ellipsis; font-size: 8px; font-weight: 700; }
 .bs-face.is-a { background: #f59e0b; color: #431407; }
@@ -6784,17 +6796,20 @@ html[data-theme="dark"] .er-cells-chip.is-danger { background: #7f1d1d; border-c
 .bs-core em { font-style: normal; font-size: 10px; font-weight: 700; opacity: 0.65; }
 .bs-core b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
 .bs-core small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: 9px; }
-.bs-stack.is-voltage .bs-plate { min-width: 108px; min-height: 78px; }
+.bs-stack.is-voltage .bs-plate { min-height: 78px; }
 .bs-stack.is-voltage .bs-core b { font-size: 18px; font-weight: 800; }
 .bs-stack.is-voltage .bs-core em { font-size: 11px; }
+.bs-stack.is-voltage .bs-mem { cursor: default; }
+@media (max-width: 1100px) {
+  .bs-chain { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .bs-mem {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 1px;
-  width: 78px;
-  margin: 6px 4px;
+  min-width: 0;
   padding: 4px 3px;
   border: 1.5px dashed #0f766e;
   border-radius: 8px;
@@ -6803,11 +6818,18 @@ html[data-theme="dark"] .er-cells-chip.is-danger { background: #7f1d1d; border-c
   cursor: pointer;
   line-height: 1.1;
 }
+.bs-mem.is-spacer { visibility: hidden; border-color: transparent; background: transparent; }
 .bs-mem b { font-size: 12px; font-weight: 800; letter-spacing: 0.04em; }
 .bs-mem strong, .bs-mem small { max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9px; font-weight: 700; }
 .bs-mem.has-mem { border-style: solid; background: #ccfbf1; }
 .bs-mem.is-on { outline: 2px solid var(--win-navy); background: #99f6e4; }
-.bs-stack.is-voltage .bs-mem { width: 58px; }
+.bs-membrane-focus {
+  margin-top: 0.4rem;
+  padding: 0.35rem;
+  border: 2px solid #0f766e;
+  border-radius: 8px;
+  background: #f0fdfa;
+}
 .cl-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 0.25rem; }
 @media (max-width: 760px) { .cl-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
 .cl-tile {

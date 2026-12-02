@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   anodeCoatingChecksApi,
@@ -212,10 +212,12 @@ export function CellArrangementEditor({
   electrolyzer,
   position,
   onChanged,
+  focusPart = "cell",
 }: {
   electrolyzer: string;
   position: number;
   onChanged: () => void;
+  focusPart?: "cell" | "membrane";
 }) {
   const { t } = useI18n();
   const { canEdit } = useAuth();
@@ -223,6 +225,7 @@ export function CellArrangementEditor({
   const [installationId, setInstallationId] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
   const [gridDrafts, setGridDrafts] = useState<Record<string, Record<string, unknown>>>({});
+  const membraneAnchor = useRef<HTMLDivElement>(null);
 
   const editElements = canEdit("elements");
   const editAnodes = canEdit("anodes");
@@ -247,6 +250,10 @@ export function CellArrangementEditor({
   });
 
   const dossier = cellQuery.data;
+  useEffect(() => {
+    if (focusPart !== "membrane" || !dossier) return;
+    membraneAnchor.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [focusPart, position, dossier]);
   const element = creating ? null : dossier?.element || null;
 
   async function refresh() {
@@ -727,6 +734,7 @@ export function CellArrangementEditor({
             </>
           ) : null}
 
+          <div ref={membraneAnchor} className={focusPart === "membrane" ? "bs-membrane-focus" : undefined}>
           <CatalogSection
             title={t("arrangement.membraneDetails")}
             hint={t("arrangement.linkedBy", { field: t("fields.membraneNr"), nr: membraneNr || "—" })}
@@ -745,8 +753,8 @@ export function CellArrangementEditor({
               await refresh();
             }}
           />
-          {membraneNr ? (
-            <Section title={t("arrangement.membraneRepair")} count={dossier.membrane_maintenance.length} open={dossier.membrane_maintenance.length > 0}>
+          {membraneNr || focusPart === "membrane" ? (
+            <Section title={t("arrangement.membraneRepair")} count={dossier.membrane_maintenance.length} open={focusPart === "membrane" || dossier.membrane_maintenance.length > 0}>
               <RowList
                 rows={dossier.membrane_maintenance}
                 fields={repairFields}
@@ -765,8 +773,9 @@ export function CellArrangementEditor({
               />
             </Section>
           ) : null}
+          </div>
 
-          <Section title={t("menus.elementInspection")} hint={t("arrangement.linkedBy", { field: t("fields.elementNr"), nr: elementNr || "—" })} count={dossier.inspections.length} open={dossier.inspections.length > 0}>
+          <Section title={t("menus.elementInspection")} hint={t("arrangement.linkedBy", { field: t("fields.elementNr"), nr: elementNr || "—" })} count={dossier.inspections.length} open={focusPart === "membrane" || dossier.inspections.length > 0}>
             <RowList
               rows={dossier.inspections}
               fields={inspectionFields}

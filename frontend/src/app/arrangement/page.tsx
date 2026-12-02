@@ -1,15 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
-import { arrangementBoardApi, elementsApi } from "@/lib/endpoints";
+import { arrangementBoardApi } from "@/lib/endpoints";
 import { CellArrangementEditor } from "@/components/domain/cell-arrangement-editor";
 import { ArrangementOperatorPanel } from "@/components/domain/cell-request";
 import { AccessFormWindow } from "@/components/layout/access-form";
 import { Button } from "@/components/ui/button";
-import { Input, Label } from "@/components/ui/input";
+import { Label } from "@/components/ui/input";
 import { ElectrolyzerCombo } from "@/components/ui/electrolyzer-combo";
 import { Badge } from "@/components/ui/badge";
 import { ErrorState, Spinner } from "@/components/ui/spinner";
@@ -19,74 +19,6 @@ import { appConfirm } from "@/lib/dialog";
 import { formatDate } from "@/lib/utils";
 import { isBluestarElectrolyzer } from "@/lib/plant-topology";
 import { BluestarStack } from "@/components/domain/bluestar-stack";
-
-function MembraneGapForm({ elementId, onSaved }: { elementId: number; onSaved: () => void }) {
-  const { t } = useI18n();
-  const { canEdit } = useAuth();
-  const editable = canEdit("elements") || canEdit("settings");
-  const query = useQuery({
-    queryKey: ["elements", elementId, "membrane"],
-    queryFn: () => elementsApi.get(elementId),
-  });
-  const [type, setType] = useState("");
-  const [nr, setNr] = useState("");
-  const [use, setUse] = useState("");
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
-  const [saved, setSaved] = useState(false);
-
-  useEffect(() => {
-    if (!query.data) return;
-    setType(query.data.membrane_type || "");
-    setNr(query.data.membrane_nr || "");
-    setUse(query.data.membrane_remark || "");
-  }, [query.data]);
-
-  async function save() {
-    setPending(true);
-    setError("");
-    setSaved(false);
-    try {
-      await elementsApi.update(elementId, {
-        membrane_type: type.trim() || null,
-        membrane_nr: nr.trim() || null,
-        membrane_remark: use.trim() || null,
-      });
-      setSaved(true);
-      onSaved();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("common.import"));
-    } finally {
-      setPending(false);
-    }
-  }
-
-  if (query.isLoading) return <Spinner />;
-  return (
-    <div className="mt-3 space-y-2 border-t border-[var(--win-border-shadow)] pt-2">
-      <div className="font-bold text-[var(--win-navy)]">{t("arrangement.editMembrane")}</div>
-      <label className="block">
-        <span className="font-bold">{t("fields.membraneType")}</span>
-        <Input value={type} onChange={(event) => setType(event.target.value)} disabled={!editable} />
-      </label>
-      <label className="block">
-        <span className="font-bold">{t("fields.membraneNr")}</span>
-        <Input value={nr} onChange={(event) => setNr(event.target.value)} disabled={!editable} />
-      </label>
-      <label className="block">
-        <span className="font-bold">{t("arrangement.membraneUse")}</span>
-        <Input value={use} onChange={(event) => setUse(event.target.value)} disabled={!editable} placeholder="New / Reused" />
-      </label>
-      {editable ? (
-        <Button type="button" size="sm" disabled={pending} onClick={() => void save()}>
-          {pending ? t("common.saving") : t("common.save")}
-        </Button>
-      ) : null}
-      {saved ? <p className="font-semibold text-[#0d5c0d]">{t("common.saved")}</p> : null}
-      {error ? <p className="font-semibold text-[var(--win-danger)]">{error}</p> : null}
-    </div>
-  );
-}
 
 export default function ArrangementBoardPage() {
   const { t } = useI18n();
@@ -331,16 +263,8 @@ export default function ArrangementBoardPage() {
               </dl>
             )}
 
-            {bluestar && membranePos != null && selected ? (
-              selected.element_id ? (
-                <MembraneGapForm
-                  key={`${selected.element_id}-${membranePos}`}
-                  elementId={selected.element_id}
-                  onSaved={() => void boardQuery.refetch()}
-                />
-              ) : (
-                <p className="mt-3 text-[var(--win-muted)]">{t("arrangement.membraneNeedsPiece")}</p>
-              )
+            {bluestar && membranePos != null && selected && !selected.element_id ? (
+              <p className="mt-3 text-[var(--win-muted)]">{t("arrangement.membraneNeedsPiece")}</p>
             ) : null}
             {selected ? (
               <p className="mt-3 text-[11px] text-[var(--win-muted)]">{t("arrangement.editBelow")}</p>
@@ -373,6 +297,7 @@ export default function ArrangementBoardPage() {
           key={`${currentEz}-${selected.position}`}
           electrolyzer={currentEz}
           position={selected.position}
+          focusPart={bluestar && membranePos === selected.position ? "membrane" : "cell"}
           onChanged={() => boardQuery.refetch()}
         />
       ) : null}
