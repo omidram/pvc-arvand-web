@@ -148,6 +148,7 @@ snapshot_db() {
   local free_kb db_kb stamp dest
   free_kb="$(df -Pk "$INSTANCE" | awk 'NR==2 {print $4}')"
   db_kb="$(du -k "$DB" | awk '{print $1}')"
+  rm -f "$INSTANCE/last-snapshot.txt"
   if (( free_kb < db_kb + 500000 )); then
     echo "فضای دیسک برای یک کپی کامل از پایگاه کافی نیست؛ کپی گرفته نشد تا خطای disk I/O تکرار نشود."
     return 0
@@ -156,6 +157,7 @@ snapshot_db() {
   dest="$INSTANCE/backups/pre_update_${stamp}.db"
   echo "نسخه پشتیبان → $dest"
   cp -a "$DB" "$dest"
+  printf '%s\n' "$dest" > "$INSTANCE/last-snapshot.txt"
 }
 
 git_sync() {
@@ -350,10 +352,57 @@ if { true >&9; } 2>/dev/null; then
   "$py" -c 'import fcntl; fcntl.fcntl(9, fcntl.F_SETFD, fcntl.FD_CLOEXEC)' 2>/dev/null || true
 fi
 
+load_bundled_launch() {
+  local zip="$ROOT/docs/plant-data/launch/all-files.zip"
+  local stamp="$INSTANCE/launch-bundle.done"
+  local py backup
+  if [[ ! -f "$zip" ]]; then
+    echo "زیپ راه‌اندازی کنار برنامه نیست. پایگاه دست نخورده می‌ماند."
+    return 0
+  fi
+  if [[ -f "$stamp" ]]; then
+    echo "فایل‌های اکسل راه‌اندازی قبلاً وارد پایگاه شده‌اند. دوباره پاک نمی‌شوند."
+    return 0
+  fi
+  py="$(python_bin)"
+  [[ -n "$py" ]] || py="python3"
+  backup=""
+  if [[ -f "$INSTANCE/last-snapshot.txt" ]]; then
+    backup="$(head -n 1 "$INSTANCE/last-snapshot.txt")"
+  fi
+  if [[ -z "$backup" || ! -f "$backup" ]]; then
+    echo "نسخه پشتیبان همین آپدیت پیدا نشد. فایل‌ها وارد نشدند تا پایگاه بی‌پشتیبان عوض نشود." >&2
+    return 1
+  fi
+  say "ورود یکجای فایل‌های اکسل به پایگاه"
+  echo "اگر ورود خراب شود، پایگاه از این نسخه برمی‌گردد: $backup"
+  export DATABASE_URL="sqlite:///${DB}"
+  export PYTHONUTF8=1
+  export PYTHONIOENCODING=utf-8
+  export LANG="${LANG:-C.UTF-8}"
+  export LC_ALL="${LC_ALL:-C.UTF-8}"
+  rm -f "$DB-wal" "$DB-shm"
+  if "$py" -u "$ROOT/backend/scripts/load_launch_day.py" --zip "$zip"; then
+    date -u +%Y-%m-%dT%H:%M:%SZ > "$stamp"
+    echo "فایل‌های زیپ وارد پایگاه شد. شات‌دان، ولتاژ و آزمایشگاه ماند."
+    return 0
+  fi
+  echo "ورود فایل‌ها ناموفق بود." >&2
+  if [[ -n "${backup:-}" && -f "$backup" ]]; then
+    echo "پایگاه به نسخهٔ قبل از ورود برمی‌گردد: $backup"
+    cp -a "$backup" "$DB"
+    rm -f "$DB-wal" "$DB-shm"
+  fi
+  return 1
+}
+
 install_backend
 if ! build_frontend; then
   echo "ساخت فرانت‌اند ناموفق بود و نسخه قبلی سالمی هم نمانده. برنامه اجرا نشد." >&2
   exit 1
+fi
+if ! load_bundled_launch; then
+  echo "ورود خودکار انجام نشد. برنامه با پایگاه قبلی بالا می‌آید." >&2
 fi
 start_backend
 wait_http "http://127.0.0.1:${BACK_PORT}/health" || {

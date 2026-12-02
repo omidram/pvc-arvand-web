@@ -107,7 +107,95 @@ def collect_dir(directory: Path) -> dict[str, Path]:
     return found
 
 
+def _soft(result: dict) -> bool:
+    """An empty official workbook is finished. A real rejection is not."""
+    if result.get("ok"):
+        return True
+    message = str(result.get("error") or "")
+    return "داده ندارد" in message
+
+
+def load_zip(zip_path: Path, *, plan_only: bool) -> int:
+    from app.launch_import import plan_launch_zip, read_launch_zip
+
+    if not zip_path.is_file():
+        print(f"فایل زیپ پیدا نشد: {zip_path}")
+        return 1
+    print(f"zip {zip_path}", flush=True)
+    try:
+        rows, blobs = plan_launch_zip(read_launch_zip(zip_path.read_bytes()))
+    except ValueError as exc:
+        print(exc)
+        return 1
+    for row in rows:
+        print(f"  {row['state']:8} {str(row['slot'] or '-'):12} {row['name']} {row['error'] or ''}", flush=True)
+    missing = [
+        slot
+        for slot in REQUIRED
+        if not any(row["slot"] == slot and row["state"] == "pending" for row in rows)
+    ]
+    if missing:
+        print("این بخش‌ها در زیپ نیستند:", ", ".join(missing))
+        return 1
+    if plan_only:
+        print("plan only")
+        return 0
+    print("schema", flush=True)
+    try:
+        import app.main  # noqa: F401  same column updates the server applies when it starts
+    except Exception as exc:
+        print(f"آماده‌سازی جدول‌ها نشد: {exc}")
+        return 1
+    print("wipe", flush=True)
+    wipe()
+    pending = [(index, row) for index, row in enumerate(rows) if row["state"] == "pending"]
+    db = SessionLocal()
+    failed = False
+    try:
+        for number, (index, row) in enumerate(pending, start=1):
+            print(f"[{number}/{len(pending)}] import {row['slot']} {row['name']}", flush=True)
+            try:
+                result = import_launch_workbook(
+                    db,
+                    row["slot"],
+                    row["name"],
+                    blobs[index],
+                    user_name="launch",
+                    dry_run=False,
+                    progress=show_progress,
+                )
+            except Exception as exc:
+                db.rollback()
+                print(f"  FAIL {row['slot']}: {exc}", flush=True)
+                if row["slot"] in REQUIRED:
+                    failed = True
+                continue
+            soft = _soft(result)
+            print(
+                f"  {'OK' if soft else 'FAIL'} accepted={result.get('accepted')} "
+                f"rejected={result.get('rejected_count')} error={result.get('error')}",
+                flush=True,
+            )
+            for item in (result.get("rejected") or [])[:8]:
+                print("   ", item, flush=True)
+            if not soft and row["slot"] in REQUIRED:
+                failed = True
+    finally:
+        db.close()
+    if failed:
+        print("ورود زیپ ناتمام ماند.", flush=True)
+        return 1
+    print("ورود زیپ تمام شد.", flush=True)
+    return 0
+
+
 def main(paths: list[str]) -> int:
+    if "--zip" in paths:
+        slot = paths.index("--zip")
+        if slot + 1 >= len(paths):
+            print("مسیر فایل زیپ داده نشده.")
+            return 1
+        return load_zip(Path(paths[slot + 1]), plan_only="--plan" in paths)
     if paths and paths[0] == "--dir":
         if len(paths) != 2 or not Path(paths[1]).is_dir():
             print("پوشه فایل‌های اکسل پیدا نشد.")

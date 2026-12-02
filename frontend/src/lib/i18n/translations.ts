@@ -1570,7 +1570,7 @@ const en = {
       more: "and {count} more",
       zipTitle: "Upload every Excel file in one zip",
       zipIntro:
-        "Put the Excel files in one zip and choose it here. Assembly Data is read first, then the other files. Each file gets a tick when it finishes. The bar at the bottom of the screen keeps going if you leave this page.",
+        "The server update already loads the bundled Excel files into the database. You do not need to upload them here. Shutdowns, voltage and the laboratory stay. Old cartable queues are replaced once.",
       zipIdle: "Choose the zip file.",
       zipSummary: "{done} of {total} files finished",
       slots: {
@@ -4755,7 +4755,7 @@ const fa: DeepPartialStrings<typeof en> = {
       more: "و {count} مورد دیگر",
       zipTitle: "بارگذاری یکجای همهٔ فایل‌ها",
       zipIntro:
-        "همهٔ فایل‌های اکسل را در یک زیپ بگذارید و اینجا انتخاب کنید. اسمبل‌دیتا اول خوانده می‌شود و بعد بقیه. هر فایلی که تمام شود تیک می‌خورد. اگر از این صفحه خارج شوید، نوار پایین صفحه کار را ادامه می‌دهد.",
+        "آپدیت سرور همین فایل‌های اکسل را خودش وارد پایگاه می‌کند. لازم نیست از اینجا آپلود کنید. شات‌دان، ولتاژ و آزمایشگاه می‌مانند. صف‌های قدیمی کارتابل یک‌بار جایگزین می‌شوند.",
       zipIdle: "فایل زیپ را انتخاب کنید.",
       zipSummary: "{done} فایل از {total} تمام شد",
       slots: {
