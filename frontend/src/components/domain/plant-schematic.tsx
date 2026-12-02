@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { MonitoringCellStatus, MonitoringElectrolyzerBlock } from "@/lib/types";
-import { monitoringApi, type CellHealthRow } from "@/lib/endpoints";
+import { arrangementBoardApi, monitoringApi, type CellHealthRow } from "@/lib/endpoints";
 import { RACKS, TRAIN_LETTERS, electrolyzerName, isBluestarElectrolyzer, trainOf, type TrainId } from "@/lib/plant-topology";
 import { BluestarStack } from "@/components/domain/bluestar-stack";
 import { useI18n } from "@/lib/i18n/context";
@@ -502,6 +502,12 @@ function ElectrolyzerMimic({
   const cells = cellMap(block);
   const train = trainOf(name);
   const last = lastVoltages(block);
+  const gapQuery = useQuery({
+    queryKey: ["arrangement-board", name, "gaps"],
+    queryFn: () => arrangementBoardApi.get(name),
+    enabled: isBluestarElectrolyzer(name),
+    staleTime: 60_000,
+  });
   const healthQuery = useQuery({
     queryKey: ["monitoring", "cell-health-board", name],
     queryFn: () => monitoringApi.cellHealthBoard({ electrolyzer: name }),
@@ -547,6 +553,12 @@ function ElectrolyzerMimic({
       {isBluestarElectrolyzer(name) ? (
         <BluestarStack
           mode="voltage"
+          gaps={(gapQuery.data?.gaps || []).map((gap) => ({
+            leftPosition: gap.left_position,
+            rightPosition: gap.right_position,
+            membraneType: gap.membrane_type,
+            membraneNr: gap.membrane_nr,
+          }))}
           cells={Array.from({ length: RACKS[1].end }, (_, index) => {
             const position = index + 1;
             const cell = cells.get(position);

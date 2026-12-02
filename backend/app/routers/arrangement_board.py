@@ -171,7 +171,43 @@ def arrangement_board(
             "empty": len(cells) - occupied,
         },
         "cells": cells,
+        "gaps": _bipolar_gaps(db, selected, cells) if selected else [],
     }
+
+
+def _bipolar_gaps(db: Session, electrolyzer: str, cells: list[dict]) -> list[dict]:
+    """One membrane for each gap between two installed pieces. Not owned by either piece."""
+    from ..assembly_integrity import electrolyzer_aliases
+    from ..plant_topology import is_bluestar_name
+
+    if not is_bluestar_name(electrolyzer):
+        return []
+    active = [cell for cell in cells if cell.get("occupied")]
+    names = {name.upper() for name in electrolyzer_aliases(electrolyzer)} or {electrolyzer.upper()}
+    stored = {
+        (row.left_position, row.right_position): row
+        for row in db.query(models.BipolarGap).all()
+        if (row.electrolyzer or "").upper() in names
+    }
+    by_pos = {cell["position"]: cell for cell in active}
+    gaps = []
+    positions = [cell["position"] for cell in active]
+    for left, right in zip(positions, positions[1:]):
+        row = stored.get((left, right))
+        legacy = by_pos.get(left) or {}
+        gaps.append(
+            {
+                "left_position": left,
+                "right_position": right,
+                "left_element_nr": (by_pos.get(left) or {}).get("element_nr"),
+                "right_element_nr": (by_pos.get(right) or {}).get("element_nr"),
+                "membrane_nr": (row.membrane_nr if row else None) or legacy.get("membrane_nr"),
+                "membrane_type": (row.membrane_type if row else None) or legacy.get("membrane_type"),
+                "membrane_remark": row.membrane_remark if row else None,
+                "id": row.id if row else None,
+            }
+        )
+    return gaps
 
 
 def _dump(schema, obj):
@@ -341,6 +377,58 @@ def arrangement_cell(
             "membrane_catalog": membrane is not None,
             "group_catalog": group_ok,
         },
+    }
+
+
+class GapIn(BaseModel):
+    electrolyzer: str
+    left_position: int
+    right_position: int
+    membrane_nr: str | None = None
+    membrane_type: str | None = None
+    membrane_remark: str | None = None
+
+
+@router.put("/gap")
+def save_bipolar_gap(body: GapIn, db: Session = Depends(get_db)):
+    """Store the membrane that sits between two pieces. It belongs to the gap, not to one piece."""
+    from ..assembly_integrity import electrolyzer_aliases, elements_on_electrolyzer
+    from ..plant_topology import format_electrolyzer_name, is_bluestar_name
+
+    name = format_electrolyzer_name(body.electrolyzer) or body.electrolyzer.strip().upper()
+    if not is_bluestar_name(name):
+        raise HTTPException(status_code=400, detail="Only L2 and M2 keep a membrane between two pieces")
+    names = {item.upper() for item in electrolyzer_aliases(name)} or {name}
+    row = (
+        db.query(models.BipolarGap)
+        .filter(func.upper(models.BipolarGap.electrolyzer).in_(names))
+        .filter(
+            models.BipolarGap.left_position == body.left_position,
+            models.BipolarGap.right_position == body.right_position,
+        )
+        .first()
+    )
+    if row is None:
+        row = models.BipolarGap(electrolyzer=name, left_position=body.left_position, right_position=body.right_position)
+        db.add(row)
+    row.electrolyzer = name
+    row.membrane_nr = (body.membrane_nr or "").strip() or None
+    row.membrane_type = (body.membrane_type or "").strip() or None
+    row.membrane_remark = (body.membrane_remark or "").strip() or None
+    for element in elements_on_electrolyzer(db, name):
+        if _pos_int(element.position) in (body.left_position, body.right_position) and element.disassembly_date is None:
+            element.membrane_nr = None
+            element.membrane_type = None
+            element.membrane_remark = None
+    db.commit()
+    db.refresh(row)
+    return {
+        "id": row.id,
+        "left_position": row.left_position,
+        "right_position": row.right_position,
+        "membrane_nr": row.membrane_nr,
+        "membrane_type": row.membrane_type,
+        "membrane_remark": row.membrane_remark,
     }
 
 

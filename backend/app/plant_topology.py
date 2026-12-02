@@ -76,6 +76,11 @@ def arrangement_name(electrolyzer: str) -> str | None:
     return f"{train}{letter}"
 
 
+def is_bluestar_name(name: str | None) -> bool:
+    """L2 and M2 are Chinese bipolar electrolyzers, not a Denora element stack."""
+    return format_electrolyzer_name(name) in {"L2", "M2"}
+
+
 def format_electrolyzer_name(name: str | None) -> str:
     """Normalize A1 / 1A / a1 → A1. Leaves non-cell-room names unchanged."""
     raw = (name or "").strip().upper()

@@ -162,24 +162,28 @@ export default function ArrangementBoardPage() {
             )}
             {bluestar ? (
               <BluestarStack
+                gaps={(data?.gaps || []).map((gap) => ({
+                  leftPosition: gap.left_position,
+                  rightPosition: gap.right_position,
+                  membraneType: gap.membrane_type,
+                  membraneNr: gap.membrane_nr,
+                }))}
                 cells={cells.map((cell) => ({
                   position: cell.position,
                   elementNr: cell.element_nr,
                   anodeNr: cell.anode_nr,
                   cathodeNr: cell.cathode_nr,
-                  membraneType: cell.membrane_type,
-                  membraneNr: cell.membrane_nr,
                   occupied: cell.occupied,
-                  selected: selectedPos === cell.position && membranePos !== cell.position,
+                  selected: selectedPos === cell.position && membranePos == null,
                   membraneSelected: membranePos === cell.position,
                 }))}
                 onSelect={(position) => {
                   setSelectedPos(position);
                   setMembranePos(null);
                 }}
-                onSelectMembrane={(position) => {
-                  setSelectedPos(position);
-                  setMembranePos(position);
+                onSelectMembrane={(left) => {
+                  setSelectedPos(left);
+                  setMembranePos(left);
                 }}
               />
             ) : (
@@ -298,6 +302,7 @@ export default function ArrangementBoardPage() {
           electrolyzer={currentEz}
           position={selected.position}
           focusPart={bluestar && membranePos === selected.position ? "membrane" : "cell"}
+          gap={(data?.gaps || []).find((item) => item.left_position === membranePos) || null}
           onChanged={() => boardQuery.refetch()}
         />
       ) : null}

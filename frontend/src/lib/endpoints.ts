@@ -74,6 +74,18 @@ export type ArrangementBoard = {
   }[];
   counts: { positions: number; occupied: number; empty: number };
   cells: ArrangementBoardCell[];
+  gaps?: BipolarGap[];
+};
+
+export type BipolarGap = {
+  id: number | null;
+  left_position: number;
+  right_position: number;
+  left_element_nr: string | null;
+  right_element_nr: string | null;
+  membrane_nr: string | null;
+  membrane_type: string | null;
+  membrane_remark: string | null;
 };
 
 export type CellDossier = {
@@ -119,6 +131,14 @@ export const arrangementBoardApi = {
     (await apiClient.get("/arrangement-board", { params: { electrolyzer } })).data,
   clearToShop: async (electrolyzer: string): Promise<{ electrolyzer: string; cleared: number; kept_in_shop: string[] }> =>
     (await apiClient.post("/arrangement-board/clear-to-shop", { electrolyzer })).data,
+  saveGap: async (payload: {
+    electrolyzer: string;
+    left_position: number;
+    right_position: number;
+    membrane_nr?: string | null;
+    membrane_type?: string | null;
+    membrane_remark?: string | null;
+  }): Promise<BipolarGap> => (await apiClient.put("/arrangement-board/gap", payload)).data,
   cell: async (electrolyzer: string, position: number, elementId?: number | null): Promise<CellDossier> =>
     (
       await apiClient.get("/arrangement-board/cell", {

@@ -28,7 +28,15 @@ import { useFieldOptions, withCombos } from "@/lib/use-field-options";
 import { ELEMENT_REQUIRED, requiredError, withRequired } from "@/lib/required-fields";
 
 function withAssemblyPayload(values: Record<string, unknown>) {
-  return { ...values, position: normalizeCellPosition(values.position) };
+  const payload: Record<string, unknown> = { ...values, position: normalizeCellPosition(values.position) };
+  const name = String(values.electrolyzer || "").replace(/\s+/g, "").toUpperCase();
+  if (name === "L2" || name === "M2" || name === "2L" || name === "2M") {
+    delete payload.membrane_nr;
+    delete payload.membrane_type;
+    delete payload.membrane_info;
+    delete payload.membrane_remark;
+  }
+  return payload;
 }
 
 export function AssemblyDataForm() {
@@ -244,6 +252,7 @@ export function AssemblyDataForm() {
 
   return (
     <>
+      <p className="mb-2 text-xs text-[var(--win-muted)]">{t("elements.bluestarAssembly")}</p>
       <AssemblyLifecycleStrip picked={stage} onPick={setStage} />
       {nextNrQuery.data?.element_nr ? (
         <p className="asm-latest-nr">

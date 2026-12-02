@@ -8,6 +8,7 @@ import {
   anodeRecoatingApi,
   anodesApi,
   arrangementBoardApi,
+  type BipolarGap,
   cathodeCoatingChecksApi,
   cathodeMaintenanceApi,
   cathodeRecoatingApi,
@@ -31,6 +32,8 @@ import { useAuth } from "@/lib/auth/context";
 import { canWorkInspections } from "@/lib/inspection-access";
 import { useI18n } from "@/lib/i18n/context";
 import { formatDate } from "@/lib/utils";
+import { isBluestarElectrolyzer } from "@/lib/plant-topology";
+import { Input } from "@/components/ui/input";
 import { inspectionReasonLabel } from "@/lib/inspection-reason-names";
 
 const INSPECTION_BOOLS = [
@@ -208,16 +211,91 @@ function RowList({
   );
 }
 
+function GapMembraneForm({
+  electrolyzer,
+  gap,
+  onSaved,
+}: {
+  electrolyzer: string;
+  gap: BipolarGap;
+  onSaved: () => void;
+}) {
+  const { t } = useI18n();
+  const { canEdit } = useAuth();
+  const editable = canEdit("membranes") || canEdit("elements") || canEdit("settings");
+  const [type, setType] = useState(gap.membrane_type || "");
+  const [nr, setNr] = useState(gap.membrane_nr || "");
+  const [remark, setRemark] = useState(gap.membrane_remark || "");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState(false);
+
+  async function save() {
+    setPending(true);
+    setError("");
+    setSaved(false);
+    try {
+      await arrangementBoardApi.saveGap({
+        electrolyzer,
+        left_position: gap.left_position,
+        right_position: gap.right_position,
+        membrane_type: type.trim() || null,
+        membrane_nr: nr.trim() || null,
+        membrane_remark: remark.trim() || null,
+      });
+      setSaved(true);
+      onSaved();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t("common.import"));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <div className="mb-2 space-y-2">
+      <div className="text-[12px] font-bold text-[var(--win-navy)]">
+        {t("arrangement.gapTitle", {
+          left: gap.left_element_nr || String(gap.left_position),
+          right: gap.right_element_nr || String(gap.right_position),
+        })}
+      </div>
+      <p className="text-[11px] text-[var(--win-muted)]">{t("arrangement.gapHelp")}</p>
+      <label className="block text-[11px] font-bold">
+        {t("fields.membraneType")}
+        <Input value={type} onChange={(event) => setType(event.target.value)} disabled={!editable} />
+      </label>
+      <label className="block text-[11px] font-bold">
+        {t("fields.membraneNr")}
+        <Input value={nr} onChange={(event) => setNr(event.target.value)} disabled={!editable} />
+      </label>
+      <label className="block text-[11px] font-bold">
+        {t("fields.membraneRemark")}
+        <Input value={remark} onChange={(event) => setRemark(event.target.value)} disabled={!editable} />
+      </label>
+      {editable ? (
+        <Button type="button" size="sm" disabled={pending} onClick={() => void save()}>
+          {pending ? t("common.saving") : t("common.save")}
+        </Button>
+      ) : null}
+      {saved ? <p className="text-[11px] font-semibold text-[#0d5c0d]">{t("common.saved")}</p> : null}
+      {error ? <p className="text-[11px] font-semibold text-[var(--win-danger)]">{error}</p> : null}
+    </div>
+  );
+}
+
 export function CellArrangementEditor({
   electrolyzer,
   position,
   onChanged,
   focusPart = "cell",
+  gap = null,
 }: {
   electrolyzer: string;
   position: number;
   onChanged: () => void;
   focusPart?: "cell" | "membrane";
+  gap?: BipolarGap | null;
 }) {
   const { t } = useI18n();
   const { canEdit } = useAuth();
@@ -463,7 +541,8 @@ export function CellArrangementEditor({
 
   const anodeNr = element?.anode_nr || "";
   const cathodeNr = element?.cathode_nr || "";
-  const membraneNr = element?.membrane_nr || "";
+  const membraneNr = focusPart === "membrane" ? gap?.membrane_nr || "" : element?.membrane_nr || "";
+  const bluestar = isBluestarElectrolyzer(electrolyzer);
   const elementNr = element?.element_nr || "";
   const inspectionId = dossier.inspections[0]?.id;
 
@@ -513,7 +592,7 @@ export function CellArrangementEditor({
         </label>
       ) : null}
 
-      <Section title={t("menus.assemblyData")} hint={t("arrangement.assemblyHint")} open>
+      <Section title={bluestar ? t("arrangement.piece") : t("menus.assemblyData")} hint={bluestar ? t("arrangement.bluestarPieceHint") : t("arrangement.assemblyHint")} open>
         {dossier.links && element?.group_nr && !dossier.links.group_catalog ? (
           <p className="mb-2 text-[11px] font-semibold text-[var(--win-danger)]">
             {t("arrangement.groupMissing", { nr: element.group_nr })}
@@ -735,6 +814,9 @@ export function CellArrangementEditor({
           ) : null}
 
           <div ref={membraneAnchor} className={focusPart === "membrane" ? "bs-membrane-focus" : undefined}>
+          {focusPart === "membrane" && gap ? (
+            <GapMembraneForm electrolyzer={electrolyzer} gap={gap} onSaved={onChanged} />
+          ) : null}
           <CatalogSection
             title={t("arrangement.membraneDetails")}
             hint={t("arrangement.linkedBy", { field: t("fields.membraneNr"), nr: membraneNr || "—" })}

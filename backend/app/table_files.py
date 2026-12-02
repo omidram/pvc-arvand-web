@@ -451,3 +451,4 @@ def register_builtin() -> None:
     register_table(key="membrane-stock", label="Membrane stock", model=MembraneStock)
     register_table(key="element-shop-states", label="Element shop states", model=models.ElementShopState)
     register_table(key="warehouse-states", label="Warehouse element states", model=models.WhElementState)
+    register_table(key="bipolar-gaps", label="L2/M2 membranes between pieces", model=models.BipolarGap)

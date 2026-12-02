@@ -1147,6 +1147,24 @@ class WhLifecycleEvent(Base):
 # ==========================================================================
 
 
+class BipolarGap(Base):
+    """Membrane between two bipolar plates on L2 or M2.
+
+    The membrane is not part of either piece. It sits in the gap and is shared
+    by the piece before it and the piece after it.
+    """
+
+    __tablename__ = "bipolar_gaps"
+    __table_args__ = (UniqueConstraint("electrolyzer", "left_position", "right_position", name="uq_bipolar_gap"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    electrolyzer: Mapped[str] = mapped_column(String(20), index=True)
+    left_position: Mapped[int] = mapped_column(Integer, index=True)
+    right_position: Mapped[int] = mapped_column(Integer, index=True)
+    membrane_nr: Mapped[str | None] = mapped_column(String(50))
+    membrane_type: Mapped[str | None] = mapped_column(String(100))
+    membrane_remark: Mapped[str | None] = mapped_column(Text)
+
+
 class ElementShopState(Base):
     """Where a cell element currently is in the cell-shop pipeline (set from the Element dashboard).
 
