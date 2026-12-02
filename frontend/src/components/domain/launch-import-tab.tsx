@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { launchImportApi } from "@/lib/endpoints";
+import { rememberLaunchJob } from "@/lib/launch-job";
 import { useI18n } from "@/lib/i18n/context";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -86,6 +87,7 @@ export function LaunchImportTab() {
     setProgress({ pct: 2, label: t("settings.launch.clearing") });
     try {
       const started = await launchImportApi.clearFlows();
+      rememberLaunchJob(started.job_id, t("settings.launch.clear"));
       const result = await watchJob(started.job_id, (pct, label) => setProgress({ pct, label }), 5);
       setCleared(t("settings.launch.cleared", { n: result.removed ?? 0 }));
       await queryClient.invalidateQueries({ queryKey: ["wf"] });
@@ -140,6 +142,7 @@ function SlotCard({ slot }: { slot: Slot }) {
       const started = await launchImportApi.run(slot, file, dryRun, (loaded, total) => {
         setProgress({ pct: Math.max(1, Math.round((loaded / total) * 35)), label: t("settings.launch.uploading") });
       });
+      rememberLaunchJob(started.job_id, t(`settings.launch.slots.${slot}`));
       const next = await watchJob(started.job_id, (pct, label) => setProgress({ pct, label }), 35);
       setResult(next);
       if (!dryRun) await queryClient.invalidateQueries({ queryKey: ["wf"] });

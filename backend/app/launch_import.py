@@ -578,10 +578,42 @@ def clear_old_flows(progress=None) -> list[dict[str, int | str]]:
     return removed
 
 
-def _sync_links(db: Session, progress=None) -> dict[str, int]:
-    from .relationship_audit import sync_linked_fields
+def _sync_links(db: Session, progress=None, *, heavy: bool = False) -> dict[str, int]:
+    """Align the rows this import touched.
 
-    return sync_linked_fields(db, progress=progress)
+    Voltage and laboratory tables are not scanned here. A full spelling pass over
+    those tables locks the plant file and makes every workbook look frozen.
+    """
+    from .relationship_audit import RELATIONS, fill_blank_masters, repair_relation
+    from .relations_sync import apply_defined_groups
+
+    light = {"workflow", "segregation", "warehouse", "components", "assembly"}
+    rels = [rel for rel in RELATIONS if rel.group not in {"voltage", "analyses"}]
+    if not heavy:
+        rels = [rel for rel in rels if rel.group in light]
+    renamed = created = 0
+    total = len(rels) + (2 if heavy else 0)
+    for index, rel in enumerate(rels, start=1):
+        if progress:
+            progress(rel.label, index, max(total, 1))
+        result = repair_relation(db, rel)
+        renamed += result["renamed_rows"]
+        created += result["created_masters"]
+    db.flush()
+    filled = groups = 0
+    if heavy:
+        if progress:
+            progress("master fields", total - 1, max(total, 1))
+        filled = fill_blank_masters(db)
+        if progress:
+            progress("groups", total, max(total, 1))
+        groups = apply_defined_groups(db)
+    return {
+        "renamed_rows": renamed,
+        "created_masters": created,
+        "masters_filled": filled,
+        "groups_aligned": groups,
+    }
 
 
 def _import_master(db: Session, slot: str, filename: str, content: bytes, *, dry_run: bool, progress=None) -> dict[str, Any]:
@@ -622,7 +654,7 @@ def _import_master(db: Session, slot: str, filename: str, content: bytes, *, dry
         if not written:
             db.rollback()
             return _fail("ردیف قابل تزریقی پیدا نشد. چیزی نوشته نشد.")
-        links = _sync_links(db, progress=progress)
+        links = _sync_links(db, progress=progress, heavy=(slot == "elements"))
         if dry_run:
             db.rollback()
         elif not commit_db(db):

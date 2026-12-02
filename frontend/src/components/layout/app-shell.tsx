@@ -8,6 +8,7 @@ import { LoginScreen } from "@/components/auth/login-screen";
 import { SessionControls } from "@/components/layout/session-controls";
 import { ModernSidebar } from "@/components/layout/modern-sidebar";
 import { AlertToaster } from "@/components/domain/alert-toaster";
+import { LaunchJobBanner } from "@/components/domain/launch-job-banner";
 import { Spinner } from "@/components/ui/spinner";
 import { useI18n } from "@/lib/i18n/context";
 import { useUiStyle } from "@/lib/ui-style/context";
@@ -74,6 +75,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </main>
         <AlertToaster />
+        <LaunchJobBanner />
       </div>
     );
   }
@@ -116,6 +118,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <main className="min-h-0 min-w-0 flex-1 overflow-auto">{children}</main>
       </div>
       <AlertToaster />
+      <LaunchJobBanner />
     </div>
   );
 }
