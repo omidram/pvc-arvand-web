@@ -117,7 +117,21 @@ ASSEMBLY_RELATIONS: list[dict[str, Any]] = [
     {"fields": [("elements", "membrane_info")], "sources": [(models.Element, "membrane_info")]},
     {"fields": [("elements", "ispb")], "sources": [(models.Element, "ispb")]},
     {"fields": [("elements", "remarks")], "sources": [(models.Element, "remarks")]},
-    {"fields": [("elements", "decommission_reason")], "sources": [(models.Element, "decommission_reason")]},
+    {
+        # Titles only. Workshop notes stored on an element are not choices.
+        "fields": [("elements", "decommission_reason")],
+        "sources": [(models.Element, "decommission_reason")],
+        "catalog_only": True,
+        "built_in": [
+            "High Voltage",
+            "Low Voltage",
+            "Bubble Test",
+            "Body Leakage",
+            "Element Leakage",
+            "Coating Problem",
+            "Unknown Reason",
+        ],
+    },
 ]
 
 
@@ -148,7 +162,7 @@ BUILT_IN: dict[tuple[str, str], list[str]] = {
     if rel.get("built_in")
 }
 
-SEED_VERSION = "4"
+SEED_VERSION = "5"
 
 
 def _distinct(db: Session, model: Any, column: str) -> list[str]:
@@ -181,11 +195,28 @@ def sync_assembly_combos(db: Session) -> int:
             if clean and _key(clean) not in seen:
                 seen.add(_key(clean))
                 values.append(clean)
-        for model, column in rel["sources"]:
-            for text in _distinct(db, model, column):
-                if _key(text) not in seen:
-                    seen.add(_key(text))
-                    values.append(text)
+        if rel.get("catalog_only"):
+            from ..decommission_reasons import keep_custom_title, official_reason
+
+            # Keep titles the plant defined or that stored notes clearly stand for; drop note text.
+            for table, field in rel["fields"]:
+                for opt in db.query(models.FieldOption).filter_by(table_name=table, field_name=field).all():
+                    title = official_reason(opt.value) or (_clean(opt.value) if keep_custom_title(opt.value) else "")
+                    if title and _key(title) not in seen:
+                        seen.add(_key(title))
+                        values.append(title)
+            for model, column in rel["sources"]:
+                for text in _distinct(db, model, column):
+                    title = official_reason(text)
+                    if title and _key(title) not in seen:
+                        seen.add(_key(title))
+                        values.append(title)
+        else:
+            for model, column in rel["sources"]:
+                for text in _distinct(db, model, column):
+                    if _key(text) not in seen:
+                        seen.add(_key(text))
+                        values.append(text)
         if rel.get("coating"):
             from ..coating_names import COMPANIES, coating_option
 
@@ -225,6 +256,21 @@ def publish_assembly_value(db: Session, table: str, field: str, value: str | Non
         if not text:
             return
     targets = rel["fields"] if rel else [(table, field)]
+    if rel and rel.get("catalog_only"):
+        from ..decommission_reasons import keep_custom_title, official_reason
+
+        bits: list[str] = []
+        for bit in text.split(","):
+            title = official_reason(bit) or (_clean(bit) if keep_custom_title(bit) else "")
+            if title and _key(title) not in {_key(item) for item in bits}:
+                bits.append(title)
+        for bit in bits:
+            _store_option(db, targets, bit)
+        return
+    _store_option(db, targets, text)
+
+
+def _store_option(db: Session, targets: list[tuple[str, str]], text: str) -> None:
     for item_table, item_field in targets:
         if item_table not in CATALOG or item_field not in CATALOG[item_table][1]:
             continue
@@ -309,11 +355,31 @@ def _items(db: Session, table: str, field: str) -> list[dict[str, Any]]:
                     _key(opt.value),
                     {"id": None, "value": opt.value, "managed": False, "built_in": False, "count": used.get(opt.value, 0)},
                 )
+    catalog_only = bool(_relation(table, field) and _relation(table, field).get("catalog_only"))
+    if catalog_only:
+        from ..decommission_reasons import keep_custom_title, official_reason
+
+        cleaned: dict[str, dict[str, Any]] = {}
+        for row in by_key.values():
+            if row.get("built_in"):
+                cleaned[_key(row["value"])] = row
+                continue
+            mapped = official_reason(row["value"])
+            if mapped:
+                prev = cleaned.get(_key(mapped))
+                if prev is None:
+                    cleaned[_key(mapped)] = {**row, "value": mapped}
+                else:
+                    prev["count"] = max(prev["count"], row["count"])
+                continue
+            if keep_custom_title(row["value"]):
+                cleaned[_key(row["value"])] = row
+        by_key = cleaned
     for value, count in used.items():
         key = _key(value)
         if key in by_key:
             by_key[key]["count"] = max(by_key[key]["count"], count)
-        else:
+        elif not catalog_only:
             by_key[key] = {"id": None, "value": value, "managed": False, "built_in": False, "count": count}
     rows = list(by_key.values())
     if _relation(table, field) and _relation(table, field).get("coating"):
