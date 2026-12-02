@@ -44,7 +44,7 @@ def arrangement_board(
     for the selected electrolyzer, list positions (from arrangement start..end)
     and fill with active Montage/element data when present.
     """
-    from ..assembly_integrity import elements_on_electrolyzer, is_open
+    from ..assembly_integrity import electrolyzer_aliases, elements_on_electrolyzer, is_open
     from ..plant_topology import all_electrolyzers, format_electrolyzer_name, is_valid_electrolyzer_name
 
     # Distinct electrolyzer names from arrangement definitions (and elements as fallback).
@@ -64,12 +64,13 @@ def arrangement_board(
     )
 
     selected = (electrolyzer or "").strip() or (names[0] if names else "")
+    aliases = {name.upper() for name in electrolyzer_aliases(selected)}
     blocks = (
         db.query(models.ElectrolyzerArrangement)
-        .filter(models.ElectrolyzerArrangement.name == selected)
+        .filter(func.upper(models.ElectrolyzerArrangement.name).in_(aliases))
         .order_by(models.ElectrolyzerArrangement.id.asc())
         .all()
-        if selected
+        if aliases
         else []
     )
 
@@ -245,13 +246,16 @@ def arrangement_cell(
     if not selected:
         raise HTTPException(status_code=400, detail="Electrolyzer is required")
 
+    from ..assembly_integrity import electrolyzer_aliases, elements_on_electrolyzer
+
+    aliases = {name.upper() for name in electrolyzer_aliases(selected)}
     blocks = (
         db.query(models.ElectrolyzerArrangement)
-        .filter(models.ElectrolyzerArrangement.name == selected)
+        .filter(func.upper(models.ElectrolyzerArrangement.name).in_(aliases or {selected.upper()}))
         .order_by(models.ElectrolyzerArrangement.id.asc())
         .all()
     )
-    rows = db.query(models.Element).filter(models.Element.electrolyzer == selected).all()
+    rows = elements_on_electrolyzer(db, selected)
     history = [row for row in rows if _pos_int(row.position) == position]
     history.sort(key=lambda row: (row.assembly_date or date.min, row.id or 0), reverse=True)
 

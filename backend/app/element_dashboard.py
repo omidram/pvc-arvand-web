@@ -1419,6 +1419,36 @@ def board_items(db: Session, name: str, kind: str | None = None) -> dict[str, An
     return {"total": len(items), "items": items}
 
 
+def inspection_queue_pieces(db: Session) -> list[dict[str, Any]]:
+    """Anode and cathode serials sitting in an open inspection request."""
+    from .workflow_models import WfInspectionRequest
+
+    seen: set[tuple[str, str]] = set()
+    pieces: list[dict[str, Any]] = []
+    rows = (
+        db.query(WfInspectionRequest)
+        .filter(WfInspectionRequest.status.notin_(("completed", "cancelled")))
+        .all()
+    )
+    for req in rows:
+        for kind, serial in (("anode", req.anode_nr), ("cathode", req.cathode_nr)):
+            key = compact_nr(serial)
+            if not key or (kind, key) in seen:
+                continue
+            seen.add((kind, key))
+            pieces.append(
+                {
+                    "kind": kind,
+                    "serial": str(serial).strip(),
+                    "element_nr": (req.element_nr or "").strip() or None,
+                    "date": _iso(req.disassembly_date),
+                    "reason": (req.reason or "").strip() or None,
+                }
+            )
+    pieces.sort(key=lambda item: (item["kind"], item["serial"]))
+    return pieces
+
+
 def management_board(
     anode_rows: list[dict[str, Any]],
     cathode_rows: list[dict[str, Any]],
@@ -1432,8 +1462,12 @@ def management_board(
     groups = tafkik if tafkik is not None else tafkik_spare_lists(db, anode_rows, cathode_rows)
     taken_apart = [r for r in spare if r.get("disassembly_date") and r.get("bucket") != "not_ok"]
     taken_apart.sort(key=lambda r: (r.get("disassembly_date") or "", r.get("serial") or ""), reverse=True)
-    waiting = [r for r in spare if r.get("bucket") == "pending"] + list(groups.get("needs_grade", []))
-    waiting.sort(key=lambda r: (r.get("kind") or "", r.get("serial") or ""))
+    queued = inspection_queue_pieces(db)
+    if queued:
+        waiting = queued
+    else:
+        waiting = [r for r in spare if r.get("bucket") == "pending"] + list(groups.get("needs_grade", []))
+        waiting.sort(key=lambda r: (r.get("kind") or "", r.get("serial") or ""))
     away = [r for r in pieces if r.get("at_coater")]
     away.sort(key=lambda r: (r.get("days_away") or 0), reverse=True)
     stock = [r for r in membranes if not r["installed"] and r.get("bucket") == "ok"]

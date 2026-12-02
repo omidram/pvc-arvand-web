@@ -180,13 +180,53 @@ def load_zip(zip_path: Path, *, plan_only: bool) -> int:
                 print("   ", item, flush=True)
             if not soft and row["slot"] in REQUIRED:
                 failed = True
+        if failed:
+            print("ورود زیپ ناتمام ماند.", flush=True)
+            return 1
+        _finish(db, rows, blobs)
+    except Exception as exc:
+        db.rollback()
+        print(f"هم‌ترازی رابطه‌ها نشد: {exc}", flush=True)
+        return 1
     finally:
         db.close()
-    if failed:
-        print("ورود زیپ ناتمام ماند.", flush=True)
-        return 1
     print("ورود زیپ تمام شد.", flush=True)
     return 0
+
+
+def _finish(db, rows, blobs) -> None:
+    """Canonical cell names, open flows, and a Table files snapshot of every table."""
+    from app.element_dashboard import clear_cache
+    from app.plant_topology import format_electrolyzer_name
+    from app.relations_sync import align_open_flows, apply_defined_groups
+    from app.relationship_audit import fill_blank_masters
+    from app.routers.workflow import clear_pool_cache
+    from app.table_files import snapshot_registered, snapshot_table
+    import app.models as models
+
+    print("links", flush=True)
+    renamed = 0
+    for el in db.query(models.Element).all():
+        name = format_electrolyzer_name(el.electrolyzer)
+        if name and el.electrolyzer != name:
+            el.electrolyzer = name
+            renamed += 1
+    db.flush()
+    elements = db.query(models.Element).all()
+    filled = fill_blank_masters(db)
+    groups = apply_defined_groups(db)
+    flows = align_open_flows(db, elements)
+    db.commit()
+    print(f"  electrolyzers={renamed} masters={filled} groups={groups} flows={flows}", flush=True)
+    clear_cache()
+    clear_pool_cache()
+    print("table files", flush=True)
+    saved = snapshot_registered(db)
+    for index, row in enumerate(rows):
+        if row.get("slot") == "elements":
+            snapshot_table(db, "elements", blobs[index], row["name"])
+            break
+    print(f"  {len(saved)} tables written", flush=True)
 
 
 def main(paths: list[str]) -> int:

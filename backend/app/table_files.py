@@ -5,8 +5,10 @@ size of that workbook, delete the rows and the file, or replace both.
 """
 from __future__ import annotations
 
+import json
 import re
-from datetime import datetime
+from datetime import date, datetime
+from io import BytesIO
 from pathlib import Path
 from typing import Any, Callable
 
@@ -312,6 +314,85 @@ def workbook_path(db: Session, key: str) -> tuple[Path, str]:
     return resolved, book.original_name or resolved.name
 
 
+_SNAPSHOT_LIMIT = 30000
+
+
+def snapshot_table(db: Session, key: str, content: bytes | None = None, filename: str | None = None) -> int | None:
+    """Store this table's current rows, or the exact workbook that was just loaded."""
+    spec = _TABLES.get(key)
+    if spec is None or spec.get("model") is None:
+        return None
+    model = spec["model"]
+    count = _count_model(db, model)
+    if content is None:
+        if count > _SNAPSHOT_LIMIT:
+            return count
+        content = _model_xlsx(model, db.query(model).all())
+        filename = filename or f"{key}.xlsx"
+    remember_workbook(db, key, filename, content, count, "launch")
+    return count
+
+
+_SNAPSHOT_KEYS = (
+    "elements",
+    "anodes",
+    "cathodes",
+    "membranes",
+    "electrode-segregations",
+    "anode-recoating",
+    "cathode-recoating",
+    "arrangements",
+    "assembly-inspections",
+    "cell-requests",
+    "inspection-requests",
+    "assemble-requests",
+    "coating-batches",
+    "coating-items",
+    "work-orders",
+    "purchases",
+    "membrane-stock",
+    "element-shop-states",
+    "warehouse-states",
+)
+
+
+def snapshot_registered(db: Session) -> dict[str, int]:
+    """Write the launch tables into Table files so the record counts match the database."""
+    saved: dict[str, int] = {}
+    for key in _SNAPSHOT_KEYS:
+        if key not in _TABLES:
+            continue
+        count = snapshot_table(db, key)
+        if count is not None:
+            saved[key] = count
+    return saved
+
+
+def _model_xlsx(model: type, rows: list[Any]) -> bytes:
+    from openpyxl import Workbook
+
+    columns = [column.name for column in model.__table__.columns]
+    book = Workbook()
+    sheet = book.active
+    sheet.title = model.__tablename__[:31]
+    sheet.append(columns)
+    for obj in rows:
+        line = []
+        for name in columns:
+            value = getattr(obj, name)
+            if isinstance(value, datetime):
+                value = value.isoformat(sep=" ", timespec="seconds")
+            elif isinstance(value, date):
+                value = value.isoformat()
+            elif isinstance(value, (dict, list)):
+                value = json.dumps(value, ensure_ascii=False)
+            line.append(value)
+        sheet.append(line)
+    buffer = BytesIO()
+    book.save(buffer)
+    return buffer.getvalue()
+
+
 def register_builtin() -> None:
     """Tables whose Excel import is not the generic CRUD router."""
     from . import schemas
@@ -349,3 +430,24 @@ def register_builtin() -> None:
         model=models.ElectrodeSegregation,
         write_schema=schemas.ElectrodeSegregationBase,
     )
+    from .workflow_models import (
+        MembraneStock,
+        WfAssembleRequest,
+        WfCellRequest,
+        WfCoatingBatch,
+        WfCoatingItem,
+        WfInspectionRequest,
+        WfPurchase,
+        WfWorkOrder,
+    )
+
+    register_table(key="cell-requests", label="Cell requests", model=WfCellRequest)
+    register_table(key="inspection-requests", label="Inspection requests", model=WfInspectionRequest)
+    register_table(key="assemble-requests", label="Assemble requests", model=WfAssembleRequest)
+    register_table(key="coating-batches", label="Coating batches", model=WfCoatingBatch)
+    register_table(key="coating-items", label="Coating items", model=WfCoatingItem)
+    register_table(key="work-orders", label="Work orders", model=WfWorkOrder)
+    register_table(key="purchases", label="Purchases", model=WfPurchase)
+    register_table(key="membrane-stock", label="Membrane stock", model=MembraneStock)
+    register_table(key="element-shop-states", label="Element shop states", model=models.ElementShopState)
+    register_table(key="warehouse-states", label="Warehouse element states", model=models.WhElementState)

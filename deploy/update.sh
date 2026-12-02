@@ -360,7 +360,12 @@ load_bundled_launch() {
     echo "زیپ راه‌اندازی کنار برنامه نیست. پایگاه دست نخورده می‌ماند."
     return 0
   fi
+  want="v2.98"
+  have=""
   if [[ -f "$stamp" ]]; then
+    have="$(tr -d '[:space:]' < "$stamp")"
+  fi
+  if [[ "$have" == "$want" ]]; then
     echo "فایل‌های اکسل راه‌اندازی قبلاً وارد پایگاه شده‌اند. دوباره پاک نمی‌شوند."
     return 0
   fi
@@ -383,7 +388,7 @@ load_bundled_launch() {
   export LC_ALL="${LC_ALL:-C.UTF-8}"
   rm -f "$DB-wal" "$DB-shm"
   if "$py" -u "$ROOT/backend/scripts/load_launch_day.py" --zip "$zip"; then
-    date -u +%Y-%m-%dT%H:%M:%SZ > "$stamp"
+    printf '%s\n' "$want" > "$stamp"
     echo "فایل‌های زیپ وارد پایگاه شد. شات‌دان، ولتاژ و آزمایشگاه ماند."
     return 0
   fi

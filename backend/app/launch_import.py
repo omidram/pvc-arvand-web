@@ -997,9 +997,112 @@ def _row_day(row: tuple[Any, ...], headers: dict[str, int]) -> tuple[date | None
     return parse_plant_day(value)
 
 
+_REASON_EN = {
+    "ولتاژ بالا": "High voltage",
+    "ولتاژبالا": "High voltage",
+    "نشتی المان": "Element leakage",
+    "نشتیالمن": "Element leakage",
+    "نامشخص": "Unknown",
+    "بابل تست": "Bubble test",
+    "بابلتست": "Bubble test",
+}
+
+
+def _english_reason(text: str) -> str:
+    raw = (text or "").strip()
+    if not raw:
+        return ""
+    folded = raw.translate(_DIGITS).replace("ي", "ی").replace("ك", "ک").replace("\u200c", " ")
+    folded = re.sub(r"\s+", " ", folded).strip()
+    compact = re.sub(r"\s+", "", folded)
+    return _REASON_EN.get(folded) or _REASON_EN.get(compact) or raw
+
+
+def _electrode_parts(text: str) -> list[str]:
+    """Serials written in the element-number cell, such as ``UC34736 / UA37668``."""
+    chunks = re.split(r"/", text) if "/" in (text or "") else [text or ""]
+    parts: list[str] = []
+    for chunk in chunks:
+        token = chunk.strip()
+        if not token or "نصف" in token:
+            continue
+        if re.search(r"\d", token):
+            parts.append(token)
+    return parts
+
+
+def _install_rank(el: models.Element) -> tuple:
+    return (
+        not _taken_apart(el),
+        el.decommissioning_date is None,
+        str(el.commissioning_date or el.assembly_date or ""),
+        el.id or 0,
+    )
+
+
+def _part_index(book: _Book) -> None:
+    if hasattr(book, "_by_parts"):
+        return
+    by_pair: dict[frozenset[str], list[models.Element]] = {}
+    by_one: dict[str, list[models.Element]] = {}
+    for el in book.db.query(models.Element).all():
+        anode = compact_nr(el.anode_nr)
+        cathode = compact_nr(el.cathode_nr)
+        if anode and cathode:
+            by_pair.setdefault(frozenset((anode, cathode)), []).append(el)
+        for key in (anode, cathode):
+            if key:
+                by_one.setdefault(key, []).append(el)
+    book._by_parts = by_pair
+    book._by_one = by_one
+
+
+def _element_for_parts(book: _Book, parts: list[str]) -> models.Element | None:
+    _part_index(book)
+    keys = [compact_nr(part) for part in parts if compact_nr(part)]
+    rows: list[models.Element] = []
+    if len(keys) >= 2:
+        rows = book._by_parts.get(frozenset(keys[:2]), [])
+    elif len(keys) == 1:
+        rows = book._by_one.get(keys[0], [])
+        numbers = {compact_nr(row.element_nr) for row in rows}
+        if len(numbers) > 1:
+            open_rows = [row for row in rows if not _taken_apart(row)]
+            open_numbers = {compact_nr(row.element_nr) for row in open_rows}
+            rows = open_rows if len(open_numbers) == 1 else []
+    if not rows:
+        return None
+    return max(rows, key=_install_rank)
+
+
+def _prepare_pickup(book: _Book, parsed: list[dict[str, Any]]) -> None:
+    """Turn an anode/cathode pair into the element number, and store the reason in English."""
+    seen: set[str] = set()
+    for item in parsed:
+        item["reason"] = _english_reason(str(item.get("reason") or ""))
+        raw = str(item.get("element") or "").strip()
+        key = compact_nr(raw)
+        if not key.isdigit():
+            parts = _electrode_parts(raw)
+            found = _element_for_parts(book, parts) if parts else None
+            if found is None or not (found.element_nr or "").strip():
+                item["unresolved"] = "از روی شماره آند و کاتد المانی پیدا نشد"
+                continue
+            item["element"] = found.element_nr.strip()
+            item["element_id"] = found.id
+            item["from_parts"] = True
+            key = compact_nr(item["element"])
+        if key in seen:
+            item["unresolved"] = "این المان در فایل تکرار شده و تزریق نشد"
+            continue
+        seen.add(key)
+
+
 def _accept(book: _Book, slot: str, parsed: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     if slot == "tafkik":
         _fill_tafkik_elements(book, parsed)
+    if slot == "pickup":
+        _prepare_pickup(book, parsed)
     accepted: list[dict[str, Any]] = []
     rejected: list[dict[str, Any]] = []
     for item in parsed:
@@ -1013,7 +1116,14 @@ def _accept(book: _Book, slot: str, parsed: list[dict[str, Any]]) -> tuple[list[
 
 def _screen(book: _Book, slot: str, item: dict[str, Any]) -> str | None:
     if slot == "pickup":
-        return _screen_pickup(book, item["element"])
+        if item.get("unresolved"):
+            return str(item["unresolved"])
+        return _screen_pickup(
+            book,
+            item["element"],
+            from_parts=bool(item.get("from_parts")),
+            element_id=item.get("element_id"),
+        )
     if slot == "disassemble":
         return _screen_disassemble(book, item["element"])
     if slot == "tafkik":
@@ -1062,11 +1172,19 @@ def _current_element(book: _Book, element_nr: str) -> models.Element | None:
     return max(pool, key=lambda el: (str(el.commissioning_date or el.assembly_date or ""), el.id or 0))
 
 
-def _screen_pickup(book: _Book, element: str) -> str | None:
-    el = _current_element(book, element)
+def _pickup_row(book: _Book, element: str, element_id: int | None) -> models.Element | None:
+    if element_id:
+        row = book.db.get(models.Element, element_id)
+        if row is not None:
+            return row
+    return _current_element(book, element)
+
+
+def _screen_pickup(book: _Book, element: str, *, from_parts: bool = False, element_id: int | None = None) -> str | None:
+    el = _pickup_row(book, element, element_id)
     if el is None:
         return "شماره المان در اطلاعات المان‌ها نیست"
-    if _taken_apart(el):
+    if _taken_apart(el) and not from_parts:
         return "این المان دمونتاژ شده و دیگر منتظر انتقال به سل‌شاپ نیست"
     shop = book.shop.get(compact_nr(element))
     if shop is not None and shop.note == marker_of("disassemble"):
@@ -1417,15 +1535,15 @@ def _write(book: _Book, slot: str, accepted: list[dict[str, Any]]) -> int:
 
 def _write_pickup(book: _Book, accepted: list[dict[str, Any]]) -> int:
     for item in accepted:
-        el = _current_element(book, item["element"])
+        el = _pickup_row(book, item["element"], item.get("element_id"))
         if el is None:
             continue
         day = item.get("day") or _as_date(el.decommissioning_date) or date.today()
         if not _taken_apart(el):
             el.disassembly_date = None
-            el.decommissioning_date = day
+        el.decommissioning_date = day
         if item.get("reason"):
-            el.decommission_reason = str(item["reason"])[:200]
+            el.decommission_reason = _english_reason(str(item["reason"]))[:200]
         shop = book.shop.get(compact_nr(item["element"]))
         if shop is not None:
             book.db.add(
@@ -1463,7 +1581,7 @@ def _open_cell_flow(book: _Book, el: models.Element, kind: str, *, day: date | N
         book.db.flush()
         book.open_cell.pop(compact_nr(el.element_nr), None)
     day = day or _as_date(el.decommissioning_date) or date.today()
-    reason = ((reason or el.decommission_reason or "").strip() or "خارج از مدار")[:800]
+    reason = ((reason or el.decommission_reason or "").strip() or "Out of service")[:800]
     seq, code = _fresh_code(book.db, WfCellRequest, "CR", day)
     if kind == "pickup":
         status = "await_shop"
