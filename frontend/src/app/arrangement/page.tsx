@@ -17,6 +17,8 @@ import { useI18n } from "@/lib/i18n/context";
 import { useAuth } from "@/lib/auth/context";
 import { appConfirm } from "@/lib/dialog";
 import { formatDate } from "@/lib/utils";
+import { isBluestarElectrolyzer } from "@/lib/plant-topology";
+import { BluestarStack } from "@/components/domain/bluestar-stack";
 
 export default function ArrangementBoardPage() {
   const { t } = useI18n();
@@ -62,6 +64,7 @@ export default function ArrangementBoardPage() {
     [cells, selectedPos]
   );
   const currentEz = electrolyzer || data?.electrolyzer || "";
+  const bluestar = isBluestarElectrolyzer(currentEz);
   const clearShop = useMutation({
     mutationFn: () => arrangementBoardApi.clearToShop(currentEz),
     onSuccess: async () => {
@@ -143,6 +146,7 @@ export default function ArrangementBoardPage() {
       ) : (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_280px]">
           <div className="arrangement-board border-2 border-[var(--win-border-shadow)] [border-style:inset] bg-[var(--win-panel)] p-2" dir="ltr">
+            {bluestar ? null : (
             <div className="mb-1 flex gap-1">
               <button type="button" className="access-nav-btn" onClick={() => toggleOrder("position")}>
                 {t("fields.position")}
@@ -153,6 +157,22 @@ export default function ArrangementBoardPage() {
                 {order === "element" ? (orderDir === "desc" ? " ↓" : " ↑") : ""}
               </button>
             </div>
+            )}
+            {bluestar ? (
+              <BluestarStack
+                cells={cells.map((cell) => ({
+                  position: cell.position,
+                  elementNr: cell.element_nr,
+                  anodeNr: cell.anode_nr,
+                  cathodeNr: cell.cathode_nr,
+                  membraneType: cell.membrane_type,
+                  membraneNr: cell.membrane_nr,
+                  occupied: cell.occupied,
+                  selected: selectedPos === cell.position,
+                }))}
+                onSelect={setSelectedPos}
+              />
+            ) : (
             <div className="cl-grid">
               {ordered.map((cell) => (
                 <button
@@ -177,6 +197,7 @@ export default function ArrangementBoardPage() {
                 </button>
               ))}
             </div>
+            )}
           </div>
 
           <aside className="border-2 border-[var(--win-border-shadow)] [border-style:outset] bg-[var(--win-face)] p-3 text-xs">
@@ -190,7 +211,7 @@ export default function ArrangementBoardPage() {
                   <dd>{selected.position}</dd>
                 </div>
                 <div>
-                  <dt className="font-bold">{t("fields.elementNr")}</dt>
+                  <dt className="font-bold">{bluestar ? t("arrangement.piece") : t("fields.elementNr")}</dt>
                   <dd>{selected.element_nr || "—"}</dd>
                 </div>
                 <div>

@@ -4,7 +4,8 @@ import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { MonitoringCellStatus, MonitoringElectrolyzerBlock } from "@/lib/types";
 import { monitoringApi, type CellHealthRow } from "@/lib/endpoints";
-import { RACKS, TRAIN_LETTERS, electrolyzerName, trainOf, type TrainId } from "@/lib/plant-topology";
+import { RACKS, TRAIN_LETTERS, electrolyzerName, isBluestarElectrolyzer, trainOf, type TrainId } from "@/lib/plant-topology";
+import { BluestarStack } from "@/components/domain/bluestar-stack";
 import { useI18n } from "@/lib/i18n/context";
 import { formatNumber } from "@/lib/utils";
 import { MonitoringExport } from "@/components/domain/export-buttons";
@@ -192,7 +193,7 @@ function Faceplate({
   const power = powerValue(block?.power_kw);
   return (
     <div
-      className={`psm-face is-${health}`}
+      className={`psm-face is-${health}${isBluestarElectrolyzer(name) ? " is-bluestar" : ""}`}
       role="button"
       tabIndex={0}
       onClick={onOpen}
@@ -208,6 +209,7 @@ function Faceplate({
           {letter}
           <sub>{train}</sub>
         </span>
+        {isBluestarElectrolyzer(name) ? <span className="psm-bluestar-mark">Bluestar</span> : null}
         <span className={`psm-lamp is-${health}`} />
       </div>
       <RackMeter cells={cellMap(block)} focus={focus} />
@@ -540,8 +542,28 @@ function ElectrolyzerMimic({
         <i />
         <span>{name}</span>
         <i />
-        <span>{t("monitoring.flowCells")}</span>
+        <span>{isBluestarElectrolyzer(name) ? t("monitoring.bluestarFlow") : t("monitoring.flowCells")}</span>
       </div>
+      {isBluestarElectrolyzer(name) ? (
+        <BluestarStack
+          cells={Array.from({ length: RACKS[1].end }, (_, index) => {
+            const position = index + 1;
+            const cell = cells.get(position);
+            return {
+              position,
+              elementNr: cell?.element_nr,
+              anodeNr: cell?.anode_nr,
+              cathodeNr: cell?.cathode_nr,
+              membraneType: cell?.membrane_type,
+              membraneNr: cell?.membrane_nr,
+              voltage: cell?.voltage,
+              severity: cell?.severity,
+              occupied: Boolean(cell?.element_nr || cell?.voltage != null),
+            };
+          })}
+          onSelect={(position) => onOpenCell({ electrolyzer: name, position: String(position) })}
+        />
+      ) : (
       <div className="psm-racks">
         {RACKS.map((rack) => {
           let live = 0;
@@ -604,6 +626,7 @@ function ElectrolyzerMimic({
           );
         })}
       </div>
+      )}
       <div className="psm-elo-stats psm-elo-stats-below">
         <span className="psm-elo-stat">
           <small>{last.stale ? t("monitoring.lastReading") : t("monitoring.liveCells")}</small>

@@ -67,6 +67,12 @@ export function compareElectrolyzers(a: string, b: string): number {
   return left.localeCompare(right, undefined, { numeric: true });
 }
 
+/** Chinese Bluestar electrolyzers. A bipolar plate, not a Denora element stack. */
+export function isBluestarElectrolyzer(name: string | null | undefined): boolean {
+  const id = formatElectrolyzer(name);
+  return id === "L2" || id === "M2";
+}
+
 export function trainOf(electrolyzer: string): TrainId | null {
   const name = formatElectrolyzer(electrolyzer);
   if (name.endsWith("1")) return "1";
