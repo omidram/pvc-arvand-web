@@ -6750,42 +6750,64 @@ html[data-theme="dark"] .er-cells-chip.is-danger { background: #7f1d1d; border-c
 .bs-unit { display: flex; align-items: stretch; }
 .bs-plate {
   display: grid;
-  grid-template-columns: 22px minmax(52px, 1fr) 22px;
-  min-height: 62px;
-  border: 1px solid var(--win-border-shadow);
-  border-radius: 5px;
-  background: var(--win-face);
+  grid-template-columns: 34px minmax(64px, 1fr) 34px;
+  min-height: 70px;
+  border: 1px solid #94a3b8;
+  border-radius: 8px;
+  background: #fff;
   color: var(--win-text);
   overflow: hidden;
   cursor: pointer;
+  box-shadow: 0 1px 0 rgba(15, 23, 42, 0.08);
 }
-.bs-plate.is-on { outline: 2px solid var(--win-navy); }
-.bs-plate.is-danger { background: #fef2f2; }
-.bs-plate.is-warning { background: #fffbeb; }
-.bs-plate.is-ok, .bs-plate.is-occupied { background: #ecfdf5; }
-.bs-face { display: flex; align-items: center; justify-content: center; writing-mode: vertical-rl; font-size: 9px; font-weight: 800; letter-spacing: 0.02em; }
+.bs-plate.is-on { outline: 2px solid var(--win-navy); outline-offset: 1px; }
+.bs-plate.is-danger { background: #fee2e2; border-color: #dc2626; }
+.bs-plate.is-warning { background: #fef3c7; border-color: #d97706; }
+.bs-plate.is-ok, .bs-plate.is-occupied { background: #ecfdf5; border-color: #16a34a; }
+.bs-plate.is-danger .bs-core b { color: #991b1b; }
+.bs-plate.is-warning .bs-core b { color: #92400e; }
+.bs-plate.is-ok .bs-core b, .bs-plate.is-occupied .bs-core b { color: #14532d; }
+.bs-face {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  writing-mode: horizontal-tb;
+  line-height: 1;
+}
+.bs-face b { font-size: 13px; font-weight: 800; }
+.bs-face small { max-width: 32px; overflow: hidden; text-overflow: ellipsis; font-size: 8px; font-weight: 700; }
 .bs-face.is-a { background: #f59e0b; color: #431407; }
-.bs-face.is-c { background: #0284c7; color: white; }
-.bs-core { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; padding: 2px; line-height: 1.1; }
-.bs-core em { font-style: normal; font-size: 9px; opacity: 0.7; }
-.bs-core b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: 11px; }
+.bs-face.is-c { background: #0369a1; color: #fff; }
+.bs-core { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; padding: 2px 3px; line-height: 1.05; }
+.bs-core em { font-style: normal; font-size: 10px; font-weight: 700; opacity: 0.65; }
+.bs-core b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
 .bs-core small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: 9px; }
+.bs-stack.is-voltage .bs-plate { min-width: 108px; min-height: 78px; }
+.bs-stack.is-voltage .bs-core b { font-size: 18px; font-weight: 800; }
+.bs-stack.is-voltage .bs-core em { font-size: 11px; }
 .bs-mem {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  margin: 8px 2px;
-  border: 0;
-  background: transparent;
-  color: var(--win-muted);
+  gap: 1px;
+  width: 78px;
+  margin: 6px 4px;
+  padding: 4px 3px;
+  border: 1.5px dashed #0f766e;
+  border-radius: 8px;
+  background: #f0fdfa;
+  color: #115e59;
   cursor: pointer;
+  line-height: 1.1;
 }
-.bs-mem i { width: 3px; height: 28px; background: #cbd5e1; }
-.bs-mem.has-mem { color: #0f766e; }
-.bs-mem.has-mem i { background: #0f766e; }
-.bs-mem small { max-width: 34px; overflow: hidden; font-size: 8px; line-height: 1.1; }
+.bs-mem b { font-size: 12px; font-weight: 800; letter-spacing: 0.04em; }
+.bs-mem strong, .bs-mem small { max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9px; font-weight: 700; }
+.bs-mem.has-mem { border-style: solid; background: #ccfbf1; }
+.bs-mem.is-on { outline: 2px solid var(--win-navy); background: #99f6e4; }
+.bs-stack.is-voltage .bs-mem { width: 58px; }
 .cl-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 0.25rem; }
 @media (max-width: 760px) { .cl-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
 .cl-tile {

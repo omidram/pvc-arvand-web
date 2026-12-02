@@ -546,6 +546,7 @@ function ElectrolyzerMimic({
       </div>
       {isBluestarElectrolyzer(name) ? (
         <BluestarStack
+          mode="voltage"
           cells={Array.from({ length: RACKS[1].end }, (_, index) => {
             const position = index + 1;
             const cell = cells.get(position);
