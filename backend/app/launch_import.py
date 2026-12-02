@@ -8,6 +8,7 @@ Nothing else in the database is deleted.
 from __future__ import annotations
 
 import re
+import zipfile
 from datetime import date, datetime, timedelta
 from io import BytesIO
 from typing import Any
@@ -532,6 +533,133 @@ def _position_slot(filename: str) -> str | None:
         if file_matches(key, filename):
             return key
     return None
+
+
+BUNDLE_ORDER = (
+    "elements",
+    "segregation",
+    "pickup",
+    "disassemble",
+    "tafkik",
+    "assembly",
+    "membrane",
+    "qc",
+    "ready",
+    "mechanical",
+    "coating",
+    "rateoff",
+    "packed",
+    "atcoater",
+)
+
+
+def classify_workbook(filename: str) -> str | None:
+    """Which settings card this workbook belongs on, judged from the file name."""
+    folded = _fold_name(filename)
+    raw = filename or ""
+    if "مونتاژ" in raw or "montage" in folded or "assembly data" in folded:
+        return "elements"
+    return _position_slot(filename)
+
+
+def _zip_filename(info: zipfile.ZipInfo) -> str:
+    name = info.filename
+    if info.flag_bits & 0x800:
+        return name
+    try:
+        return name.encode("cp437").decode("utf-8")
+    except UnicodeError:
+        return name
+
+
+def _looks_like_montage_bytes(content: bytes) -> bool:
+    try:
+        wb = load_workbook(BytesIO(content), read_only=True, data_only=True)
+    except Exception:
+        return False
+    try:
+        ws = wb.worksheets[0]
+        blob = ""
+        for index, row in enumerate(ws.iter_rows(max_row=3, values_only=True), start=1):
+            blob += " ".join("" if cell is None else str(cell) for cell in row)
+            if index >= 3:
+                break
+    finally:
+        wb.close()
+    folded = blob.replace(" ", "").lower()
+    return "anode" in folded and ("شمارهالمنت" in folded or "مونتاژ" in blob)
+
+
+def read_launch_zip(content: bytes) -> list[tuple[str, bytes]]:
+    if not content:
+        raise ValueError("فایل زیپ خالی است")
+    try:
+        archive = zipfile.ZipFile(BytesIO(content))
+    except zipfile.BadZipFile as exc:
+        raise ValueError("این فایل زیپ باز نشد") from exc
+    found: list[tuple[str, bytes]] = []
+    total = 0
+    try:
+        for info in archive.infolist():
+            if info.is_dir():
+                continue
+            name = _zip_filename(info).replace("\\", "/")
+            lowered = f"/{name.lower()}/"
+            if "/__macosx/" in lowered:
+                continue
+            base = name.split("/")[-1]
+            if not base or base.startswith(("~$", ".")):
+                continue
+            if not base.lower().endswith(".xlsx"):
+                continue
+            total += int(info.file_size)
+            if total > 80 * 1024 * 1024 or len(found) >= 40:
+                raise ValueError("فایل زیپ بزرگ‌تر از حد مجاز است")
+            found.append((base, archive.read(info)))
+    finally:
+        archive.close()
+    if not found:
+        raise ValueError("داخل زیپ فایل اکسل نیست")
+    return found
+
+
+def plan_launch_zip(members: list[tuple[str, bytes]]) -> tuple[list[dict[str, Any]], list[bytes]]:
+    """Pair each workbook with its section. Assembly Data is first. Unknown names stay visible as errors."""
+    rows: list[dict[str, Any]] = []
+    blobs: list[bytes] = []
+    for name, blob in members:
+        rows.append(
+            {
+                "name": name,
+                "slot": classify_workbook(name),
+                "state": "pending",
+                "ok": False,
+                "accepted": 0,
+                "rejected_count": 0,
+                "error": None,
+            }
+        )
+        blobs.append(blob)
+    if not any(row["slot"] == "elements" for row in rows):
+        for row, blob in zip(rows, blobs):
+            if row["slot"] is None and _looks_like_montage_bytes(blob):
+                row["slot"] = "elements"
+                break
+    used: dict[str, str] = {}
+    for row in rows:
+        slot = row["slot"]
+        if not slot:
+            row["state"] = "error"
+            row["error"] = "این فایل به هیچ بخشی نخورد"
+            continue
+        if slot in used:
+            row["state"] = "error"
+            row["error"] = f"برای این بخش فایل «{used[slot]}» هم در زیپ است"
+            continue
+        used[slot] = str(row["name"])
+    rank = {slot: index for index, slot in enumerate(BUNDLE_ORDER)}
+    order = sorted(range(len(rows)), key=lambda index: (rank.get(rows[index]["slot"] or "", 99), index))
+    return [rows[index] for index in order], [blobs[index] for index in order]
 
 
 def clear_old_flows(progress=None) -> list[dict[str, int | str]]:

@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { launchImportApi } from "@/lib/endpoints";
-import { rememberLaunchJob } from "@/lib/launch-job";
+import { launchImportApi, type LaunchBundleFile } from "@/lib/endpoints";
+import { readLaunchJob, rememberLaunchJob } from "@/lib/launch-job";
 import { useI18n } from "@/lib/i18n/context";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -61,6 +61,30 @@ function ProgressBar({ pct, label }: { pct: number; label: string }) {
       </p>
     </div>
   );
+}
+
+function fileMark(file: LaunchBundleFile): string {
+  if (file.state === "done" && file.ok) return "✓";
+  if (file.state === "running") return "…";
+  if (file.state === "pending") return "○";
+  return "✗";
+}
+
+async function watchBundle(
+  jobId: string,
+  onTick: (pct: number, label: string, files: LaunchBundleFile[]) => void,
+): Promise<void> {
+  for (;;) {
+    const job = await launchImportApi.job(jobId);
+    const ratio = job.total ? job.done / job.total : 0;
+    onTick(Math.max(8, Math.round(ratio * 100)), job.label || "…", job.files || []);
+    if (job.state === "error") throw new Error(job.error || "failed");
+    if (job.state === "done") {
+      onTick(100, job.label || "done", job.files || []);
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  }
 }
 
 async function watchJob(
@@ -126,10 +150,137 @@ export function LaunchImportTab() {
           {clearError ? <p>{clearError}</p> : null}
         </CardContent>
       </Card>
+      <ZipCard />
       {SLOTS.map((slot) => (
         <SlotCard key={slot} slot={slot} />
       ))}
     </div>
+  );
+}
+
+function ZipCard() {
+  const { t } = useI18n();
+  const queryClient = useQueryClient();
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState<"" | "check" | "apply">("");
+  const [progress, setProgress] = useState<{ pct: number; label: string } | null>(null);
+  const [files, setFiles] = useState<LaunchBundleFile[]>([]);
+  const [failed, setFailed] = useState("");
+
+  useEffect(() => {
+    const ref = readLaunchJob();
+    if (!ref) return;
+    let stop = false;
+    void (async () => {
+      try {
+        const job = await launchImportApi.job(ref.id);
+        if (stop || !job.files?.length) return;
+        const paint = (pct: number, label: string, next: LaunchBundleFile[]) => {
+          if (stop) return;
+          setFiles(next);
+          setProgress({ pct, label });
+        };
+        if (job.state === "running") {
+          setBusy("apply");
+          try {
+            await watchBundle(ref.id, paint);
+          } finally {
+            if (!stop) setBusy("");
+          }
+          return;
+        }
+        paint(100, job.label || "", job.files);
+      } catch {
+        if (!stop) setBusy("");
+      }
+    })();
+    return () => {
+      stop = true;
+    };
+  }, []);
+
+  async function run(dryRun: boolean) {
+    if (!file) return;
+    setBusy(dryRun ? "check" : "apply");
+    setFailed("");
+    setFiles([]);
+    setProgress({ pct: 1, label: t("settings.launch.uploading") });
+    try {
+      const started = await launchImportApi.bundle(file, dryRun, (loaded, total) => {
+        setProgress({ pct: Math.max(1, Math.round((loaded / total) * 8)), label: t("settings.launch.uploading") });
+      });
+      rememberLaunchJob(started.job_id, t("settings.launch.zipTitle"));
+      await watchBundle(started.job_id, (pct, label, next) => {
+        setProgress({ pct, label });
+        setFiles(next);
+      });
+      if (!dryRun) await queryClient.invalidateQueries({ queryKey: ["wf"] });
+    } catch (err) {
+      setFailed(errorText(err, t("settings.launch.failed")));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  const finished = files.filter((item) => item.state === "done" || item.state === "error").length;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">{t("settings.launch.zipTitle")}</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-2 text-sm">
+        <p>{t("settings.launch.zipIntro")}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="file"
+            accept=".zip,application/zip"
+            onChange={(event) => {
+              setFile(event.target.files?.[0] ?? null);
+              setFiles([]);
+              setFailed("");
+              setProgress(null);
+            }}
+          />
+          <Button type="button" variant="secondary" disabled={!file || busy !== ""} onClick={() => void run(true)}>
+            {busy === "check" ? t("settings.launch.working") : t("settings.launch.check")}
+          </Button>
+          <Button type="button" disabled={!file || busy !== ""} onClick={() => void run(false)}>
+            {busy === "apply" ? t("settings.launch.working") : t("settings.launch.apply")}
+          </Button>
+        </div>
+        {!file && files.length === 0 && !progress ? <p className="text-muted-foreground">{t("settings.launch.zipIdle")}</p> : null}
+        {progress ? <ProgressBar pct={progress.pct} label={progress.label} /> : null}
+        {files.length > 0 ? (
+          <div className="space-y-1">
+            <p>{t("settings.launch.zipSummary", { done: finished, total: files.length })}</p>
+            <ul className="space-y-1">
+              {files.map((item) => (
+                <li key={`${item.slot || "x"}-${item.name}`} className="flex gap-2">
+                  <span className="w-4 shrink-0 text-center" aria-hidden>
+                    {fileMark(item)}
+                  </span>
+                  <span>
+                    {item.slot ? t(`settings.launch.slots.${item.slot}`) : item.name}
+                    <span dir="ltr"> — {item.name}</span>
+                    {item.state === "done" ? (
+                      <span>
+                        {" · "}
+                        {t("settings.launch.accepted")}: {item.accepted ?? 0}
+                        {" · "}
+                        {t("settings.launch.refused")}: {item.rejected_count ?? 0}
+                      </span>
+                    ) : null}
+                    {item.error ? <span> — {item.error}</span> : null}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {failed ? <p>{failed}</p> : null}
+      </CardContent>
+    </Card>
   );
 }
 

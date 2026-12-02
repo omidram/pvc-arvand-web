@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
 from app.database import SessionLocal  # noqa: E402
-from app.launch_import import clear_old_flows, file_matches, import_launch_workbook  # noqa: E402
+from app.launch_import import classify_workbook, clear_old_flows, import_launch_workbook  # noqa: E402
 
 SLOT_FILES = (
     ("elements", "مونتاژ"),
@@ -35,15 +35,7 @@ SLOT_FILES = (
 
 
 def _slot_for(path: Path) -> str | None:
-    name = path.name
-    if "مونتاژ" in name or "montage" in name.lower():
-        return "elements"
-    for slot, needle in SLOT_FILES:
-        if slot == "elements":
-            continue
-        if file_matches(slot, name) or needle in name.lower():
-            return slot
-    return None
+    return classify_workbook(path.name)
 
 
 def _bar(label: str, done: int, total: int) -> None:

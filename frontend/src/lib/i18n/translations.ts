@@ -1568,6 +1568,11 @@ const en = {
       cleared: "Old flows removed ({n} rows). Shutdowns, voltage, lab and Assembly Data were kept.",
       links: "Links aligned: {renamed} spellings, {masters} new master rows, {filled} blank coatings or types, {groups} groups.",
       more: "and {count} more",
+      zipTitle: "Upload every Excel file in one zip",
+      zipIntro:
+        "Put the Excel files in one zip and choose it here. Assembly Data is read first, then the other files. Each file gets a tick when it finishes. The bar at the bottom of the screen keeps going if you leave this page.",
+      zipIdle: "Choose the zip file.",
+      zipSummary: "{done} of {total} files finished",
       slots: {
         elements: "Assembly Data",
         segregation: "Segregation (TAFKIK)",
@@ -4748,6 +4753,11 @@ const fa: DeepPartialStrings<typeof en> = {
       cleared: "فلوهای قدیمی پاک شد ({n} ردیف). شات‌دان، ولتاژ، آزمایشگاه و اسمبل‌دیتا ماند.",
       links: "رابطه‌ها هم‌تراز شد: {renamed} املا، {masters} شناسنامهٔ تازه، {filled} پوشش یا نوع خالی، {groups} گروه.",
       more: "و {count} مورد دیگر",
+      zipTitle: "بارگذاری یکجای همهٔ فایل‌ها",
+      zipIntro:
+        "همهٔ فایل‌های اکسل را در یک زیپ بگذارید و اینجا انتخاب کنید. اسمبل‌دیتا اول خوانده می‌شود و بعد بقیه. هر فایلی که تمام شود تیک می‌خورد. اگر از این صفحه خارج شوید، نوار پایین صفحه کار را ادامه می‌دهد.",
+      zipIdle: "فایل زیپ را انتخاب کنید.",
+      zipSummary: "{done} فایل از {total} تمام شد",
       slots: {
         elements: "اسمبل‌دیتا",
         segregation: "تفکیک",

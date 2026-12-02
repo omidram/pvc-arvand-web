@@ -131,6 +131,16 @@ export const correctionFactorsApi = resource<T.CorrectionFactor>("/correction-fa
 export const electrodeAreasApi = resource<T.ElectrodeArea>("/electrode-areas");
 export const voltageDistributionClassesApi = resource<T.VoltageDistributionClass>("/voltage-distribution-classes");
 
+export type LaunchBundleFile = {
+  name: string;
+  slot: string | null;
+  state: "pending" | "running" | "done" | "error";
+  ok?: boolean;
+  accepted?: number;
+  rejected_count?: number;
+  error?: string | null;
+};
+
 export const launchImportApi = {
   slots: async (): Promise<{ slots: { key: string; file: string; columns: string[] }[] }> =>
     (await apiClient.get("/launch-import/slots")).data,
@@ -169,8 +179,25 @@ export const launchImportApi = {
       removed?: number;
     } | null;
     error: string | null;
+    files?: LaunchBundleFile[];
   }> => (await apiClient.get(`/launch-import/jobs/${jobId}`)).data,
   clearFlows: async (): Promise<{ job_id: string }> => (await apiClient.post("/launch-import/clear-flows")).data,
+  bundle: async (
+    file: File,
+    dryRun: boolean,
+    onUpload?: (loaded: number, total: number) => void,
+  ): Promise<{ job_id: string }> => {
+    const form = new FormData();
+    form.append("file", file);
+    const { data } = await apiClient.post("/launch-import/bundle", form, {
+      params: { dry_run: dryRun },
+      headers: { "Content-Type": "multipart/form-data" },
+      onUploadProgress: (event) => {
+        if (onUpload && event.total) onUpload(event.loaded, event.total);
+      },
+    });
+    return data;
+  },
 };
 
 export const settingsApi = {
