@@ -1229,6 +1229,8 @@ export const extraEn: Tree = {
   arrangement: {
     operatorTitle: "Operator request for this cell",
     operatorCell: "Cell {cell} · element {element}",
+    operatorMembraneTitle: "Operator request for this membrane",
+    operatorMembrane: "Membrane between cell {left} and cell {right} · membrane {nr} · type {type}",
     needRight: "Only operation can send these requests.",
     noElement: "This position has no element number, so a removal request cannot be sent. Ask C-90 to check the numbering.",
     numberingTitle: "Numbers do not match the positions",
@@ -2491,6 +2493,8 @@ export const extraFa: Tree = {
   arrangement: {
     operatorTitle: "درخواست بهره‌بردار برای این سل",
     operatorCell: "سل {cell} · المنت {element}",
+    operatorMembraneTitle: "درخواست بهره‌بردار برای این ممبران",
+    operatorMembrane: "ممبران بین سل {left} و سل {right} · شماره ممبران {nr} · نوع {type}",
     needRight: "فقط بهره‌برداری می‌تواند این درخواست‌ها را بفرستد.",
     noElement: "برای این موقعیت شماره المنتی ثبت نشده، پس درخواست خروج ارسال نمی‌شود. بررسی شماره‌گذاری را به C-90 بفرستید.",
     numberingTitle: "مغایرت شماره المنت با موقعیت",

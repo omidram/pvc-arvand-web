@@ -76,7 +76,7 @@ function StatusBadge({ r, t }: { r: Pick<CellRequest, "status" | "urgent">; t: T
 // ------------------------------------------------------------------ new request
 
 /** Operation (or an Assembly Data editor) sends one element to the cell shop; the shop is notified at once. */
-export function CellRequestForm({ elementNr, onSent }: { elementNr: string; onSent?: (r: CellRequestDetail) => void }) {
+export function CellRequestForm({ elementNr, notice, onSent }: { elementNr: string; notice?: string; onSent?: (r: CellRequestDetail) => void }) {
   const { t } = useI18n();
   const qc = useQueryClient();
   const [reason, setReason] = useState("");
@@ -94,7 +94,7 @@ export function CellRequestForm({ elementNr, onSent }: { elementNr: string; onSe
         element_nr: elementNr,
         reason: reason.trim(),
         urgent,
-        problem: problem.trim() || null,
+        problem: [notice?.trim(), problem.trim()].filter(Boolean).join("\n") || null,
         planned_date: alreadyOff ? null : planned || null,
         decommission_date: alreadyOff ? offDate : null,
       }),
@@ -106,6 +106,7 @@ export function CellRequestForm({ elementNr, onSent }: { elementNr: string; onSe
   return (
     <div className="cr-form">
       <p className="mon-sub">{t("cellReq.newHint")}</p>
+      {notice ? <p className="asm-note">{notice}</p> : null}
       <div className="cr-grid">
         <label className="ed-filters cr-wide">
           <span className="text-xs font-bold">{t("cellReq.reason")} *</span>
@@ -204,10 +205,13 @@ export function ArrangementOperatorPanel({
   electrolyzer,
   position,
   elementNr,
+  membrane,
 }: {
   electrolyzer: string;
   position: number;
   elementNr: string | null;
+  /** Set when a Bluestar membrane (the gap between two pieces) is selected. */
+  membrane?: { right: number | null; nr: string | null; type: string | null } | null;
 }) {
   const { t } = useI18n();
   const qc = useQueryClient();
@@ -255,12 +259,20 @@ export function ArrangementOperatorPanel({
     },
   });
   const openNumbering = numbering.data;
+  const membraneLine = membrane
+    ? t("arrangement.operatorMembrane", {
+        left: `${electrolyzer}-${pos}`,
+        right: membrane.right != null ? `${electrolyzer}-${membrane.right}` : "—",
+        nr: membrane.nr || "—",
+        type: membrane.type || "—",
+      })
+    : "";
 
   return (
     <section className="arr-requests">
-      <h3>{t("arrangement.operatorTitle")}</h3>
+      <h3>{membrane ? t("arrangement.operatorMembraneTitle") : t("arrangement.operatorTitle")}</h3>
       <p className="mon-sub">
-        {t("arrangement.operatorCell", { cell: `${electrolyzer}-${pos}`, element: elementNr || "—" })}
+        {membrane ? membraneLine : t("arrangement.operatorCell", { cell: `${electrolyzer}-${pos}`, element: elementNr || "—" })}
       </p>
       {!canAsk ? <p className="asm-note">{t("arrangement.needRight")}</p> : null}
 
@@ -280,6 +292,7 @@ export function ArrangementOperatorPanel({
             <>
               <CellRequestForm
                 elementNr={elementNr}
+                notice={membraneLine || undefined}
                 onSent={(r) => {
                   setRemovalSent(t("cellReq.sent", { code: r.code }));
                   void list.refetch();

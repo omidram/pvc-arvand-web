@@ -66,6 +66,8 @@ export default function ArrangementBoardPage() {
   );
   const currentEz = electrolyzer || data?.electrolyzer || "";
   const bluestar = isBluestarElectrolyzer(currentEz);
+  const selectedGap =
+    bluestar && membranePos != null ? (data?.gaps || []).find((item) => item.left_position === membranePos) || null : null;
   const clearShop = useMutation({
     mutationFn: () => arrangementBoardApi.clearToShop(currentEz),
     onSuccess: async () => {
@@ -216,6 +218,16 @@ export default function ArrangementBoardPage() {
 
           <aside className="border-2 border-[var(--win-border-shadow)] [border-style:outset] bg-[var(--win-face)] p-3 text-xs">
             <div className="mb-2 font-bold text-[var(--win-navy)]">{t("arrangement.cellDetails")}</div>
+            {selectedGap ? (
+              <p className="mb-2 font-bold text-[var(--win-navy)]">
+                {t("arrangement.operatorMembrane", {
+                  left: `${currentEz}-${selectedGap.left_position}`,
+                  right: selectedGap.right_position != null ? `${currentEz}-${selectedGap.right_position}` : "—",
+                  nr: selectedGap.membrane_nr || "—",
+                  type: selectedGap.membrane_type || "—",
+                })}
+              </p>
+            ) : null}
             {!selected ? (
               <p className="text-[var(--win-muted)]">{t("arrangement.clickCell")}</p>
             ) : (
@@ -294,7 +306,20 @@ export default function ArrangementBoardPage() {
         </div>
       )}
       {selected && currentEz ? (
-        <ArrangementOperatorPanel electrolyzer={currentEz} position={selected.position} elementNr={selected.element_nr} />
+        <ArrangementOperatorPanel
+          electrolyzer={currentEz}
+          position={selected.position}
+          elementNr={selected.element_nr}
+          membrane={
+            selectedGap && selectedGap.left_position === selected.position
+              ? {
+                  right: selectedGap.right_position,
+                  nr: selectedGap.membrane_nr,
+                  type: selectedGap.membrane_type,
+                }
+              : null
+          }
+        />
       ) : null}
       {selected && currentEz ? (
         <CellArrangementEditor
