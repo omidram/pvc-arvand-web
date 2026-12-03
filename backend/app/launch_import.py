@@ -666,7 +666,7 @@ def clear_old_flows(progress=None) -> list[dict[str, int | str]]:
     """Delete old workflow queues and the cartable. Shutdowns, voltage, lab and Assembly Data stay."""
     from sqlalchemy import text
 
-    from .database import engine
+    from .database import active_engine
     from .element_dashboard import clear_cache
 
     keep = {"wf_settings", "wf_planner_people"}
@@ -682,7 +682,7 @@ def clear_old_flows(progress=None) -> list[dict[str, int | str]]:
         "wh_element_states",
         "assembly_inspection_reports",
     )
-    with engine.connect() as probe:
+    with active_engine().connect() as probe:
         names = {row[0] for row in probe.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
     tables: list[str] = []
     seen: set[str] = set()
@@ -693,7 +693,7 @@ def clear_old_flows(progress=None) -> list[dict[str, int | str]]:
             seen.add(table)
     removed: list[dict[str, int | str]] = []
     total = max(len(tables), 1)
-    with engine.begin() as conn:
+    with active_engine().begin() as conn:
         conn.execute(text("PRAGMA foreign_keys=OFF"))
         for index, table in enumerate(tables, start=1):
             count = int(conn.execute(text(f"SELECT count(*) FROM {table}")).scalar() or 0)

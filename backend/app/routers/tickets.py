@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from .. import models
 from ..auth import get_current_user
 from ..database import get_db
-from ..paths import data_root
+from ..paths import scratch_root
 from ..ticket_models import (
     Ticket,
     TicketAttachment,
@@ -163,13 +163,13 @@ def _recipient_ids(db: Session, sender: models.User, user_ids: list[Any], role_k
 
 
 def _folder(ticket_id: int) -> Path:
-    path = data_root() / "tickets" / str(ticket_id)
+    path = scratch_root() / "tickets" / str(ticket_id)
     path.mkdir(parents=True, exist_ok=True)
     return path
 
 
 def _stored_path(ticket_id: int, stored_name: str) -> Path:
-    root = (data_root() / "tickets" / str(ticket_id)).resolve()
+    root = (scratch_root() / "tickets" / str(ticket_id)).resolve()
     path = (root / stored_name).resolve()
     if path.parent != root:
         raise HTTPException(status_code=400, detail="Invalid file")

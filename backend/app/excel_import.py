@@ -386,9 +386,9 @@ async def read_xlsx(file: UploadFile) -> bytes:
 
 
 def _uploads_dir() -> Path:
-    from .paths import data_root
+    from .paths import scratch_root
 
-    folder = data_root() / "uploads_tmp"
+    folder = scratch_root() / "uploads_tmp"
     folder.mkdir(parents=True, exist_ok=True)
     return folder
 

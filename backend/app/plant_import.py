@@ -1466,13 +1466,13 @@ def apply_bundled_membrane_use(db) -> dict[str, int]:
     import hashlib
 
     from . import models
-    from .paths import data_root
+    from .paths import scratch_root
 
     path = BUNDLED_ASSEMBLY_XLSX
     if not path.is_file():
         return {"updated": 0, "matched": 0, "missing_file": 1}
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    marker = data_root() / ".membrane_use.sha"
+    marker = scratch_root() / ".membrane_use.sha"
     if marker.is_file() and marker.read_text(encoding="utf-8").strip() == digest:
         return {"updated": 0, "matched": 0, "skipped": 1}
     parsed = parse_assembly_excel(path.read_bytes(), from_year=None)

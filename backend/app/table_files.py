@@ -18,8 +18,8 @@ from sqlalchemy.orm import Session
 
 from . import models
 from .access_archive import META_TABLE, get_archive_table, insert_archive_row, list_archive_tables, quote_ident
-from .database import engine
-from .paths import data_root
+from .database import active_engine
+from .paths import scratch_root
 
 ReplaceFn = Callable[[Session, bytes, Any], dict]
 
@@ -50,7 +50,7 @@ def register_table(
 
 
 def _files_dir() -> Path:
-    path = data_root() / "table_files"
+    path = scratch_root() / "table_files"
     path.mkdir(parents=True, exist_ok=True)
     return path
 
@@ -132,13 +132,13 @@ def _default_replace(spec: dict[str, Any], db: Session, content: bytes, progress
 
 def _archive_count(meta: dict) -> int:
     table = quote_ident(meta["sqlite_table"])
-    with engine.connect() as conn:
+    with active_engine().connect() as conn:
         return int(conn.execute(text(f"SELECT COUNT(*) FROM {table}")).scalar() or 0)
 
 
 def _wipe_archive(slug: str, meta: dict) -> None:
     table = quote_ident(meta["sqlite_table"])
-    with engine.begin() as conn:
+    with active_engine().begin() as conn:
         conn.execute(text(f"DELETE FROM {table}"))
         conn.execute(
             text(f"UPDATE {META_TABLE} SET row_count = 0 WHERE slug = :slug"),
@@ -169,7 +169,7 @@ def _replace_archive(slug: str, meta: dict, content: bytes, progress: Any) -> di
             progress(done, total)
     if created == 0:
         raise HTTPException(status_code=400, detail="No rows were imported.")
-    with engine.begin() as conn:
+    with active_engine().begin() as conn:
         conn.execute(
             text(f"UPDATE {META_TABLE} SET row_count = :n WHERE slug = :slug"),
             {"n": _archive_count(meta), "slug": slug},

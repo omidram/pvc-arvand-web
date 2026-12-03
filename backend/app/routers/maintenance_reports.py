@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from .. import models
 from ..auth import WRITE_METHODS, LEVEL_RANK, effective_form_level, get_current_user
 from ..database import get_db
-from ..paths import data_root
+from ..paths import scratch_root
 
 router = APIRouter(prefix="/maintenance-reports", tags=["maintenance-reports"])
 
@@ -149,7 +149,7 @@ def _classify(content: bytes, original: str) -> tuple[str, str]:
 
 
 def _discard_folder(report_id: int) -> None:
-    folder = data_root() / "maintenance_reports" / str(report_id)
+    folder = scratch_root() / "maintenance_reports" / str(report_id)
     if not folder.exists():
         return
     for child in folder.iterdir():
@@ -164,13 +164,13 @@ def _discard_folder(report_id: int) -> None:
 
 
 def _dir(report_id: int) -> Path:
-    path = data_root() / "maintenance_reports" / str(report_id)
+    path = scratch_root() / "maintenance_reports" / str(report_id)
     path.mkdir(parents=True, exist_ok=True)
     return path
 
 
 def _stored_path(report_id: int, stored_name: str) -> Path:
-    root = (data_root() / "maintenance_reports" / str(report_id)).resolve()
+    root = (scratch_root() / "maintenance_reports" / str(report_id)).resolve()
     path = (root / stored_name).resolve()
     if path.parent != root:
         raise HTTPException(status_code=400, detail="Invalid file")
@@ -462,7 +462,7 @@ def delete_report(
         if path.is_file():
             path.unlink()
         db.delete(item)
-    folder = data_root() / "maintenance_reports" / str(report_id)
+    folder = scratch_root() / "maintenance_reports" / str(report_id)
     db.delete(report)
     db.commit()
     if folder.exists():

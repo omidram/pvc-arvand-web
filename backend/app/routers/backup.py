@@ -6,8 +6,9 @@ from sqlalchemy.orm import Session
 
 from .. import backup_scheduler, backup_utils, models, schemas
 from ..database import get_db
+from ..demo_mode import forbid_demo
 
-router = APIRouter(prefix="/backup", tags=["backup"])
+router = APIRouter(prefix="/backup", tags=["backup"], dependencies=[Depends(forbid_demo)])
 
 
 def _get_or_create(db: Session) -> models.BackupSettings:

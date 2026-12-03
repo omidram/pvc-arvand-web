@@ -21,11 +21,7 @@ _sqlite = settings.DATABASE_URL.startswith("sqlite")
 # timeout is SQLite's busy wait, in seconds. Voltage sync, Excel import and
 # the web UI share one file; wait instead of failing with "database is locked".
 connect_args = {"check_same_thread": False, "timeout": 120} if _sqlite else {}
-engine = create_engine(settings.DATABASE_URL, connect_args=connect_args, pool_pre_ping=True)
-
-
-@event.listens_for(engine, "connect")
-def _sqlite_on_connect(dbapi_connection, connection_record) -> None:
+def tune_sqlite(dbapi_connection, connection_record) -> None:
     """Wait out a brief lock instead of failing the password update immediately.
 
     journal_mode=WAL is not set here. On the plant server that pragma re-reads
@@ -48,7 +44,39 @@ def _sqlite_on_connect(dbapi_connection, connection_record) -> None:
         cursor.close()
 
 
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+def make_engine(url: str):
+    """One SQLite (or other) engine, with the plant file's pragmas on SQLite."""
+    eng = create_engine(url, connect_args=connect_args if url.startswith("sqlite") else {}, pool_pre_ping=True)
+    if url.startswith("sqlite"):
+        event.listen(eng, "connect", tune_sqlite)
+    return eng
+
+
+live_engine = make_engine(settings.DATABASE_URL)
+engine = live_engine
+
+
+class DemoDatabaseError(RuntimeError):
+    """The demo session was asked for a database that is missing or being replaced."""
+
+
+def active_engine():
+    """Plant engine, or the demo file while this request is a demo session."""
+    from .demo_scope import demo_active
+
+    if not demo_active():
+        return live_engine
+    from .demo_mode import demo_engine
+
+    return demo_engine()
+
+
+class _RoutingSession(Session):
+    def get_bind(self, mapper=None, clause=None, **kw):
+        return active_engine()
+
+
+SessionLocal = sessionmaker(class_=_RoutingSession, bind=live_engine)
 
 
 def is_sqlite_lock(exc: BaseException) -> bool:
@@ -634,7 +662,12 @@ class SafeDate(TypeDecorator):
 
 
 def get_db():
-    db = SessionLocal()
+    from fastapi import HTTPException
+
+    try:
+        db = SessionLocal()
+    except DemoDatabaseError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     try:
         yield db
     finally:

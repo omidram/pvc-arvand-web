@@ -26,7 +26,7 @@ from .. import element_dashboard as svc
 from .. import models
 from ..auth import LEVEL_RANK, get_current_user, user_permission_map
 from ..database import get_db
-from ..paths import data_root
+from ..paths import scratch_root
 from ..plant_topology import all_electrolyzers, format_electrolyzer_name
 from ..relations_sync import link_serial
 from ..segregation_enrich import disassembly_monitoring, enrich_segregation_fields, format_service_life
@@ -305,7 +305,7 @@ def _check_delay(days: int | None, party: str | None, reason: str | None) -> Non
 
 
 def _folder(flow: str, record_id: int) -> Path:
-    path = data_root() / "workflow" / flow / str(record_id)
+    path = scratch_root() / "workflow" / flow / str(record_id)
     path.mkdir(parents=True, exist_ok=True)
     return path
 
@@ -4788,7 +4788,7 @@ def download_file(file_id: int, db: Session = Depends(get_db), user: models.User
     if not f:
         raise HTTPException(404, "File not found")
     _require_view(db, user, CELL_VIEW_KEYS if f.flow == "cell" else INSPECTION_VIEW_KEYS if f.flow == "inspection" else VIEW_KEYS)
-    root = (data_root() / "workflow" / f.flow / str(f.record_id)).resolve()
+    root = (scratch_root() / "workflow" / f.flow / str(f.record_id)).resolve()
     path = (root / f.stored_name).resolve()
     if path.parent != root or not path.exists():
         raise HTTPException(404, "File missing on the server")

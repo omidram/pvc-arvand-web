@@ -922,6 +922,8 @@ export interface AuthUser {
   auth_source?: "local" | "ad";
   /** From plant settings; minutes of inactivity before auto-logout. 0 = off. */
   session_idle_minutes?: number;
+  /** Signed in on the demo database. Writes do not reach the plant database. */
+  demo?: boolean;
 }
 
 export type UserAccount = AuthUser;

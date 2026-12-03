@@ -213,9 +213,9 @@ def verify_password(password: str, password_hash: str) -> bool:
 # JWT
 # --------------------------------------------------------------------------
 
-def create_access_token(user: models.User) -> str:
+def create_access_token(user: models.User, *, demo: bool = False) -> str:
     expire = datetime.now(timezone.utc) + timedelta(minutes=settings.JWT_EXPIRE_MINUTES)
-    payload = {"sub": str(user.id), "username": user.username, "role": user.role, "exp": expire}
+    payload = {"sub": str(user.id), "username": user.username, "role": user.role, "exp": expire, "demo": bool(demo)}
     return jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
 
 

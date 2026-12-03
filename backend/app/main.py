@@ -28,6 +28,7 @@ from .routers import (
     config as config_router,
     data_transfer,
     database as database_router_module,
+    demo as demo_router_module,
     db_tables,
     directory as directory_router_module,
     element_dashboard as element_dashboard_router_module,
@@ -899,7 +900,45 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+class _DemoScopeMiddleware:
+    """Mark the request before routing so every session, including audit, uses the demo file."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+        from .demo_scope import demo_scope
+
+        token = demo_scope.set(True) if _bearer_is_demo(scope) else None
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            if token is not None:
+                demo_scope.reset(token)
+
+
+def _bearer_is_demo(scope) -> bool:
+    import jwt
+
+    raw = ""
+    for key, value in scope.get("headers") or []:
+        if key == b"authorization":
+            raw = value.decode("latin1")
+            break
+    if not raw.lower().startswith("bearer "):
+        return False
+    try:
+        payload = jwt.decode(raw[7:].strip(), settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
+    except jwt.PyJWTError:
+        return False
+    return bool(payload.get("demo"))
+
+
 app.add_middleware(AuditMiddleware)
+app.add_middleware(_DemoScopeMiddleware)
 
 
 @app.exception_handler(Exception)
@@ -1099,6 +1138,7 @@ _api(tickets_router_module.router)
 
 # --- Admin database files / local vs online switch ---
 _api(database_router_module.router)
+_api(demo_router_module.router)
 
 # --- Admin Active Directory ---
 _api(directory_router_module.router)

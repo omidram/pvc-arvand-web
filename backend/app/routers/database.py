@@ -8,10 +8,11 @@ from starlette.background import BackgroundTask
 
 from .. import models
 from ..auth import require_admin
+from ..demo_mode import forbid_demo
 from ..config import settings
 from .. import db_connection as dbc
 
-router = APIRouter(prefix="/database", tags=["database"], dependencies=[Depends(require_admin)])
+router = APIRouter(prefix="/database", tags=["database"], dependencies=[Depends(forbid_demo), Depends(require_admin)])
 
 
 class SwitchPayload(BaseModel):

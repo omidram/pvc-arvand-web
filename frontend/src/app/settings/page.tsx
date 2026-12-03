@@ -50,6 +50,7 @@ import { AriaLimsSyncTab } from "@/components/domain/arialims-sync-tab";
 import { FieldListsTab } from "@/components/domain/field-lists-tab";
 import { GroupDefinitionTab } from "@/components/domain/group-definition-tab";
 import { DatabaseTab } from "@/components/domain/database-tab";
+import { DemoTab } from "@/components/domain/demo-tab";
 import { TableFilesTab } from "@/components/domain/table-files-tab";
 import { DirectoryTab } from "@/components/domain/directory-tab";
 import { WorkflowSlaTab } from "@/components/domain/workflow-sla-tab";
@@ -602,7 +603,7 @@ function RequirementsTab() {
 
 function SettingsPageInner() {
   const { t, locale } = useI18n();
-  const { canEdit, isAdmin } = useAuth();
+  const { canEdit, isAdmin, user } = useAuth();
   const searchParams = useSearchParams();
   const tab = searchParams.get("tab") || undefined;
   return (
@@ -853,6 +854,7 @@ function SettingsPageInner() {
             ? [{ key: "arialims-sync", label: t("ariaLimsSync.title"), content: <AriaLimsSyncTab /> }]
             : []),
           ...(isAdmin ? [{ key: "table-files", label: t("tableFiles.title"), content: <TableFilesTab /> }] : []),
+          ...(isAdmin && !user?.demo ? [{ key: "demo", label: t("demo.title"), content: <DemoTab /> }] : []),
           ...(isAdmin ? [{ key: "database", label: t("database.title"), content: <DatabaseTab /> }] : []),
           ...(isAdmin ? [{ key: "directory", label: t("directory.title"), content: <DirectoryTab /> }] : []),
         ]}

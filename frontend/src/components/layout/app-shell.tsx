@@ -54,12 +54,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return <LoginScreen />;
   }
 
+  const demoBanner = user.demo ? (
+    <div className="bg-amber-200 px-3 py-1 text-center text-xs font-bold text-amber-950">{t("demo.banner")}</div>
+  ) : null;
+
   if (isModern) {
     return (
       <div className="modern-shell flex h-screen w-full overflow-hidden">
         {navOpen ? <button type="button" className="app-drawer-backdrop" aria-label={t("common.mainMenu")} onClick={() => setNavOpen(false)} /> : null}
         <ModernSidebar open={navOpen} onNavigate={() => setNavOpen(false)} />
         <main className="modern-main min-w-0 flex-1 overflow-y-auto">
+          {demoBanner}
           <div className="modern-content mx-auto w-full max-w-[1760px] px-3 py-4 sm:px-5 sm:py-5 lg:px-7">
             <div className="modern-nav-row mb-3 flex flex-wrap items-center gap-1.5">
               <button type="button" className="modern-nav-toggle !mb-0" onClick={() => setNavOpen(true)}>
@@ -114,6 +119,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </button>
         </div>
       </div>
+      {demoBanner}
       <div className="flex min-h-0 min-w-0 flex-1">
         <main className="min-h-0 min-w-0 flex-1 overflow-auto">{children}</main>
       </div>

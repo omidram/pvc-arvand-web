@@ -12,6 +12,30 @@ export function deepMerge<T extends Tree>(base: T, extra: Tree): T {
 }
 
 export const extraEn: Tree = {
+  demo: {
+    title: "Demo management",
+    intro: "One separate copy of the plant database, and one user who works only in that copy. The plant database is not changed. Nothing is erased on its own; use the button here when you want a fresh copy.",
+    userTitle: "Demo user",
+    userHelp: "This name must not belong to a plant account. Password: at least 8 characters, with an uppercase letter, a lowercase letter, a digit and a symbol. The password set here is the one restored when you copy the database again. The account is an administrator of the demo database only.",
+    username: "Username",
+    fullName: "Name",
+    password: "Password",
+    saveUser: "Save demo user",
+    saved: "Demo user saved.",
+    dbTitle: "Demo database",
+    missing: "No demo database yet.",
+    ready: "Demo database is ready ({size}).",
+    copiedAt: "Last copy: {at}",
+    copying: "Copying the plant database…",
+    copy: "Copy plant database into demo",
+    recopy: "Replace demo database with a fresh plant copy",
+    remove: "Delete demo database",
+    removed: "Demo database deleted. The demo user is kept.",
+    copyStarted: "Copy started. This page updates when it finishes.",
+    notSqlite: "The demo copy works only while the plant database is SQLite.",
+    needUser: "Save the demo user first, then copy the database.",
+    banner: "Demo — changes stay in the demo database and do not reach the plant.",
+  },
   searchSelect: {
     placeholder: "Type a serial, company, or quality",
     empty: "No match",
@@ -1276,6 +1300,30 @@ export const extraEn: Tree = {
 };
 
 export const extraFa: Tree = {
+  demo: {
+    title: "مدیریت دمو",
+    intro: "یک کپی جدا از دیتابیس کارخانه، و یک کاربر که هر کاری بکند فقط روی همان کپی ثبت می‌شود. دیتابیس کارخانه عوض نمی‌شود. چیزی خودبه‌خود پاک نمی‌شود؛ هر وقت خواستید از همین‌جا یک کپی تازه بگیرید.",
+    userTitle: "کاربر دمو",
+    userHelp: "این نام نباید متعلق به یک حساب کارخانه باشد. رمز حداقل ۸ نویسه باشد و حرف بزرگ، حرف کوچک، عدد و یک علامت داشته باشد. رمزی که اینجا می‌گذارید همان رمزی است که با کپی دوبارهٔ دیتابیس برمی‌گردد. این حساب فقط مدیر دیتابیس دمو است.",
+    username: "نام کاربری",
+    fullName: "نام",
+    password: "رمز",
+    saveUser: "ذخیرهٔ کاربر دمو",
+    saved: "کاربر دمو ذخیره شد.",
+    dbTitle: "دیتابیس دمو",
+    missing: "هنوز دیتابیس دمو ساخته نشده.",
+    ready: "دیتابیس دمو آماده است ({size}).",
+    copiedAt: "آخرین کپی: {at}",
+    copying: "در حال کپی دیتابیس کارخانه…",
+    copy: "کپی دیتابیس کارخانه در دمو",
+    recopy: "جایگزینی دیتابیس دمو با یک کپی تازه از کارخانه",
+    remove: "حذف دیتابیس دمو",
+    removed: "دیتابیس دمو حذف شد. کاربر دمو باقی می‌ماند.",
+    copyStarted: "کپی شروع شد. این صفحه تا تمام شدن به‌روز می‌شود.",
+    notSqlite: "کپی دمو فقط وقتی کار می‌کند که دیتابیس کارخانه SQLite باشد.",
+    needUser: "اول کاربر دمو را ذخیره کنید، بعد دیتابیس را کپی کنید.",
+    banner: "دمو — تغییرها فقط در دیتابیس دمو می‌ماند و به کارخانه نمی‌رسد.",
+  },
   searchSelect: {
     placeholder: "شماره، شرکت یا کیفیت را بنویسید",
     empty: "موردی پیدا نشد",

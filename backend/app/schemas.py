@@ -73,6 +73,7 @@ class UserUpdate(BaseModel):
 class MeResponse(UserRead):
     permissions: dict[str, str] = {}
     session_idle_minutes: int = 30
+    demo: bool = False
 
 
 class AppRoleBase(BaseModel):

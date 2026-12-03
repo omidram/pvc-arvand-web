@@ -1512,6 +1512,26 @@ export const tableFilesApi = {
   },
 };
 
+export type DemoStatus = {
+  sqlite: boolean;
+  ready: boolean;
+  copying: boolean;
+  error: string | null;
+  bytes: number;
+  copied_at: string | null;
+  username: string;
+  full_name: string;
+  has_password: boolean;
+};
+
+export const demoApi = {
+  status: async (): Promise<DemoStatus> => (await apiClient.get("/demo/status")).data,
+  saveUser: async (body: { username: string; password: string; full_name: string }): Promise<DemoStatus> =>
+    (await apiClient.post("/demo/user", body)).data,
+  copy: async (): Promise<DemoStatus> => (await apiClient.post("/demo/copy")).data,
+  remove: async (): Promise<DemoStatus> => (await apiClient.delete("/demo")).data,
+};
+
 export const databaseApi = {
   status: async (): Promise<DatabaseStatus> => (await apiClient.get("/database/status")).data,
   test: async (payload: DatabaseSwitchPayload): Promise<{ ok: boolean; dialect: string; url_display: string }> =>

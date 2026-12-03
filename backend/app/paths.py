@@ -53,6 +53,15 @@ def data_root() -> Path:
     return path
 
 
+def scratch_root() -> Path:
+    """Where uploads go. Demo sessions use a separate folder so plant files stay put."""
+    from .demo_scope import demo_active
+
+    root = data_root() / "demo-files" if demo_active() else data_root()
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
 def static_dir() -> Path:
     env = os.environ.get("PVC_STATIC_DIR")
     if env:

@@ -17,7 +17,7 @@ from ..access_archive import (
     update_archive_row,
 )
 from ..auth import LEVEL_RANK, get_current_user, user_permission_map
-from ..database import engine, get_db
+from ..database import active_engine, get_db
 from ..excel_import import parse_sheet, read_xlsx
 from ..import_jobs import spawn_import
 from ..auth import require_admin
@@ -212,7 +212,7 @@ async def import_table_xlsx(
         from ..table_files import remember_workbook
 
         table = quote_ident(meta["sqlite_table"])
-        with engine.connect() as conn:
+        with active_engine().connect() as conn:
             records = int(conn.execute(text(f"SELECT COUNT(*) FROM {table}")).scalar() or 0)
         remember_workbook(_db, f"archive:{slug}", filename, content, records, who)
         return {"ok": True, "created": created, "updated": 0, "skipped": 0, "arranged": arranged, "ignored": ignored}

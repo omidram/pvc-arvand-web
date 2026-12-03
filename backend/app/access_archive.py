@@ -19,7 +19,7 @@ from sqlalchemy import inspect, text
 from sqlalchemy.engine import Engine
 
 from .config import settings
-from .database import engine
+from .database import active_engine
 
 META_TABLE = "access_archive_meta"
 SQLITE_PREFIX = "acc_"
@@ -145,10 +145,10 @@ def _cell(value):
 
 
 def _dialect_name(bind=None) -> str:
-    target = bind if bind is not None else engine
+    target = bind if bind is not None else active_engine()
     if hasattr(target, "dialect"):
         return target.dialect.name
-    return engine.dialect.name
+    return active_engine().dialect.name
 
 
 def _table_exists(conn, name: str) -> bool:
@@ -197,7 +197,7 @@ def _ensure_meta_table(conn) -> None:
 
 
 def archive_is_populated(bind: Engine | None = None) -> bool:
-    bind = bind or engine
+    bind = bind or active_engine()
     try:
         with bind.connect() as conn:
             if not _table_exists(conn, META_TABLE):
@@ -260,7 +260,7 @@ def sync_access_archive(db_path: str | None = None, progress=None) -> dict:
         slugs = unique_slugs(names)
         now = datetime.utcnow().isoformat(sep=" ", timespec="seconds")
 
-        with engine.begin() as conn:
+        with active_engine().begin() as conn:
             _drop_archive(conn)
             _ensure_meta_table(conn)
 
@@ -335,7 +335,7 @@ def list_archive_tables() -> list[dict]:
     ensure_access_archive()
     if not archive_is_populated():
         return []
-    with engine.connect() as conn:
+    with active_engine().connect() as conn:
         rows = conn.execute(
             text(
                 f"""
@@ -366,7 +366,7 @@ def get_archive_table(slug: str) -> dict | None:
     ensure_access_archive()
     if not archive_is_populated():
         return None
-    with engine.connect() as conn:
+    with active_engine().connect() as conn:
         row = conn.execute(
             text(
                 f"""
@@ -425,7 +425,7 @@ def query_archive_rows(
     columns = meta["columns"]
     where, params = _row_where(columns, q, column, value)
     table = quote_ident(meta["sqlite_table"])
-    with engine.connect() as conn:
+    with active_engine().connect() as conn:
         total = conn.execute(text(f"SELECT COUNT(*) FROM {table}{where}"), params).scalar() or 0
         params = {**params, "limit": int(limit), "skip": int(skip)}
         data_cols = ", ".join(quote_ident(c) for c in columns) if columns else "*"
@@ -463,7 +463,7 @@ def insert_archive_row(slug: str, values: dict) -> dict:
             continue
         payload[key] = str(value)
     table = quote_ident(meta["sqlite_table"])
-    with engine.begin() as conn:
+    with active_engine().begin() as conn:
         dialect = conn.engine.dialect.name
         returning = " RETURNING _rowid" if dialect != "sqlite" else ""
         if payload:
@@ -499,7 +499,7 @@ def update_archive_row(slug: str, row_id: int, values: dict) -> dict:
     if not assignments:
         raise ValueError("No updatable fields")
     table = quote_ident(meta["sqlite_table"])
-    with engine.begin() as conn:
+    with active_engine().begin() as conn:
         result = conn.execute(
             text(f"UPDATE {table} SET {', '.join(assignments)} WHERE _rowid = :id"),
             params,
@@ -517,7 +517,7 @@ def delete_archive_row(slug: str, row_id: int) -> None:
     if meta is None:
         raise KeyError(slug)
     table = quote_ident(meta["sqlite_table"])
-    with engine.begin() as conn:
+    with active_engine().begin() as conn:
         result = conn.execute(
             text(f"DELETE FROM {table} WHERE _rowid = :id"),
             {"id": int(row_id)},

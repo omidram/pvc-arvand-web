@@ -5,8 +5,9 @@ from pydantic import BaseModel, Field
 from .. import models
 from .. import ad_directory as ad
 from ..auth import require_admin
+from ..demo_mode import forbid_demo
 
-router = APIRouter(prefix="/directory", tags=["directory"], dependencies=[Depends(require_admin)])
+router = APIRouter(prefix="/directory", tags=["directory"], dependencies=[Depends(forbid_demo), Depends(require_admin)])
 
 
 class DirectorySettingsPayload(BaseModel):
