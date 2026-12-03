@@ -12,6 +12,29 @@ export function deepMerge<T extends Tree>(base: T, extra: Tree): T {
 }
 
 export const extraEn: Tree = {
+  database: {
+    diskLine: "Disk: {free} free of {total}",
+    diskApp: "Files of this program: {app}. The plant database itself is {live}.",
+    diskReclaim: "Safe to remove: {size}. These are old full copies, not data inside the plant database.",
+    onlySuggested: "Only files that are not needed",
+    advice: {
+      live: "Plant database. Do not delete.",
+      journal: "Belongs to the plant database. Do not delete.",
+      config: "Connection or sign-in setting. Do not delete.",
+      demo: "Demo copy or an unfinished copy. The plant does not use it.",
+      temp: "Temporary upload. Not needed.",
+      pre: "Older copy taken before an update. The newest update copy is kept.",
+      "pre-keep": "Newest copy from before an update. Keep it so an update can be undone.",
+      backup: "Older automatic backup. The two newest backups are enough.",
+      "backup-keep": "One of the two newest automatic backups. Better to keep it.",
+      before: "Older manual copy. The newest manual copy is kept.",
+      "before-keep": "Newest manual copy. Better to keep it.",
+      doc: "An attachment or an uploaded sheet. Delete it only if you no longer need that file.",
+    },
+    delete: "Delete",
+    confirmDelete: "Delete this file?\n{name}\n{size}",
+    deleted: "Deleted. {size} freed.",
+  },
   demo: {
     title: "Demo management",
     intro: "One separate copy of the plant database, and one user who works only in that copy. The plant database is not changed. Nothing is erased on its own; use the button here when you want a fresh copy.",
@@ -1300,6 +1323,29 @@ export const extraEn: Tree = {
 };
 
 export const extraFa: Tree = {
+  database: {
+    diskLine: "دیسک: {free} خالی از {total}",
+    diskApp: "فایل‌های همین برنامه: {app}. خود پایگاه کارخانه {live} است.",
+    diskReclaim: "قابل پاک کردن: {size}. این‌ها کپی کامل قدیمی هستند، نه دادهٔ داخل پایگاه کارخانه.",
+    onlySuggested: "فقط فایل‌هایی که لازم نیستند",
+    advice: {
+      live: "پایگاه کارخانه. پاک نشود.",
+      journal: "فایل همراه پایگاه کارخانه. پاک نشود.",
+      config: "تنظیم اتصال یا ورود. پاک نشود.",
+      demo: "کپی دمو یا کپی ناتمام. کارخانه به آن نیاز ندارد.",
+      temp: "فایل موقت بارگذاری. لازم نیست.",
+      pre: "کپی قدیمیِ قبل از آپدیت. آخرین کپی آپدیت نگه داشته می‌شود.",
+      "pre-keep": "جدیدترین کپی قبل از آپدیت. برای برگشت لازم است.",
+      backup: "پشتیبان خودکار قدیمی. دو پشتیبان آخر کافی است.",
+      "backup-keep": "یکی از دو پشتیبان خودکار آخر. بهتر است بماند.",
+      before: "کپی دستی قدیمی. جدیدترین کپی دستی نگه داشته می‌شود.",
+      "before-keep": "جدیدترین کپی دستی. بهتر است بماند.",
+      doc: "پیوست یا فایل اکسل. فقط اگر خودتان لازم ندارید پاک کنید.",
+    },
+    delete: "حذف",
+    confirmDelete: "این فایل پاک شود؟\n{name}\n{size}",
+    deleted: "پاک شد. {size} آزاد شد.",
+  },
   demo: {
     title: "مدیریت دمو",
     intro: "یک کپی جدا از دیتابیس کارخانه، و یک کاربر که هر کاری بکند فقط روی همان کپی ثبت می‌شود. دیتابیس کارخانه عوض نمی‌شود. چیزی خودبه‌خود پاک نمی‌شود؛ هر وقت خواستید از همین‌جا یک کپی تازه بگیرید.",

@@ -144,8 +144,26 @@ if err:
 PY
 }
 
+# Each update used to leave a full copy forever (pre_update_*.db). Keep the newest
+# one so a failed update can still roll back, and drop the older copies.
+prune_old_pre_updates() {
+  local dir="$INSTANCE/backups"
+  [ -d "$dir" ] || return 0
+  local keep=1 path
+  while IFS= read -r path; do
+    [ -n "$path" ] || continue
+    if (( keep > 0 )); then
+      keep=0
+      continue
+    fi
+    echo "حذف کپی قدیمی آپدیت → $path"
+    rm -f "$path"
+  done < <(ls -1t "$dir"/pre_update_*.db 2>/dev/null || true)
+}
+
 snapshot_db() {
   local free_kb db_kb stamp dest
+  prune_old_pre_updates
   free_kb="$(df -Pk "$INSTANCE" | awk 'NR==2 {print $4}')"
   db_kb="$(du -k "$DB" | awk '{print $1}')"
   rm -f "$INSTANCE/last-snapshot.txt"

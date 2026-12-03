@@ -17,7 +17,8 @@ function formatBytes(bytes: number | null | undefined): string {
   if (bytes == null) return "—";
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
 function emptyForm(status?: DatabaseStatus): DatabaseSwitchPayload {
@@ -182,7 +183,16 @@ function SwitchForm({ status }: { status: DatabaseStatus }) {
 
 export function DatabaseTab() {
   const { t } = useI18n();
+  const queryClient = useQueryClient();
+  const [onlySuggested, setOnlySuggested] = useState(true);
   const statusQuery = useQuery({ queryKey: ["database-status"], queryFn: databaseApi.status });
+  const deleteMutation = useMutation({
+    mutationFn: (path: string) => databaseApi.deleteFile(path),
+    onSuccess: (res) => {
+      void queryClient.invalidateQueries({ queryKey: ["database-status"] });
+      void appAlert(t("database.deleted", { size: formatBytes(res.freed) }));
+    },
+  });
   const revealMutation = useMutation({
     mutationFn: (path: string) => databaseApi.reveal(path),
   });
@@ -191,6 +201,7 @@ export function DatabaseTab() {
   });
 
   const status = statusQuery.data;
+  const shownFiles = (status?.files || []).filter((row) => (onlySuggested ? row.advice === "remove" : true));
   const fileColumns: Column<DatabaseFileInfo>[] = useMemo(
     () => [
       {
@@ -205,6 +216,11 @@ export function DatabaseTab() {
       { key: "section", header: t("database.section"), render: (r) => t(`database.fileSection.${r.section}`) },
       { key: "path", header: t("database.path"), className: "font-mono" },
       { key: "size_bytes", header: t("database.size"), render: (r) => formatBytes(r.size_bytes) },
+      {
+        key: "advice",
+        header: t("database.section"),
+        render: (r) => (r.advice_key ? t(`database.advice.${r.advice_key}`) : "—"),
+      },
       {
         key: "modified_at",
         header: t("database.modified"),
@@ -243,6 +259,13 @@ export function DatabaseTab() {
                 <span className="font-bold">{t("database.dataFolder")}: </span>
                 <span className="font-mono text-xs">{status.data_directory}</span>
               </p>
+              {status.disk ? (
+                <div className="space-y-1 border-2 border-[var(--win-face-dark)] bg-[var(--win-panel)] p-2">
+                  <p>{t("database.diskLine", { free: formatBytes(status.disk.free), total: formatBytes(status.disk.total) })}</p>
+                  <p>{t("database.diskApp", { app: formatBytes(status.disk.app_bytes), live: formatBytes(status.disk.live_bytes) })}</p>
+                  <p className="font-bold">{t("database.diskReclaim", { size: formatBytes(status.disk.reclaimable) })}</p>
+                </div>
+              ) : null}
               <div className="flex flex-wrap gap-2 pt-2">
                 <Button type="button" onClick={() => downloadMutation.mutate()} disabled={downloadMutation.isPending}>
                   <Download size={14} /> {downloadMutation.isPending ? t("database.downloading") : t("database.downloadAll")}
@@ -271,9 +294,13 @@ export function DatabaseTab() {
         </CardHeader>
         <CardContent>
           <p className="mb-3 text-xs text-[var(--win-muted)]">{t("database.filesHelp")}</p>
+          <label className="mb-3 flex items-center gap-2 text-sm font-semibold">
+            <input type="checkbox" checked={onlySuggested} onChange={(e) => setOnlySuggested(e.target.checked)} />
+            {t("database.onlySuggested")}
+          </label>
           <DataTable<DatabaseFileInfo>
             columns={fileColumns}
-            data={status?.files}
+            data={shownFiles}
             keyField="key"
             isLoading={statusQuery.isLoading}
             emptyTitle={t("common.noRecordsFound")}
@@ -291,6 +318,21 @@ export function DatabaseTab() {
                 >
                   <FolderOpen size={14} />
                 </Button>
+                {row.removable ? (
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    title={t("database.delete")}
+                    disabled={deleteMutation.isPending}
+                    onClick={() => {
+                      void appConfirm(t("database.confirmDelete", { name: row.label, size: formatBytes(row.size_bytes) })).then((ok) => {
+                        if (ok) deleteMutation.mutate(row.path);
+                      });
+                    }}
+                  >
+                    {t("database.delete")}
+                  </Button>
+                ) : null}
               </>
             )}
           />

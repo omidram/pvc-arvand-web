@@ -134,6 +134,113 @@ def _connect_args(url: str) -> dict:
     return {"check_same_thread": False} if url.startswith("sqlite") else {}
 
 
+def _advice_for(path: Path, live: Path | None, keep_rels: dict[str, set[str]]) -> tuple[str, str, bool]:
+    """advice, reason key, removable. The live database and its journal are never removable."""
+    name = path.name
+    rel = str(path.relative_to(data_root())).replace("\\", "/")
+    if live is not None and path.resolve() == live.resolve():
+        return "keep", "live", False
+    if live is not None and path.parent.resolve() == live.parent.resolve() and name in {live.name + "-wal", live.name + "-shm"}:
+        return "keep", "journal", False
+    if name in {"jwt_secret.txt", "db_connection.json", "demo-account.json", "last-snapshot.txt"}:
+        return "keep", "config", False
+    if name.endswith(".db.part") or name == "pvc_arvand_demo.db":
+        return "remove", "demo", True
+    if "uploads_tmp" in path.parts or path.parent.name == "sidecar-keep":
+        return "remove", "temp", True
+    if name.startswith("pre_update_") and name.endswith(".db"):
+        if rel in keep_rels["pre"]:
+            return "review", "pre-keep", True
+        return "remove", "pre", True
+    if name.startswith("pvc_arvand_backup_") and name.endswith(".db"):
+        if rel in keep_rels["auto"]:
+            return "review", "backup-keep", True
+        return "remove", "backup", True
+    if name.startswith("pvc_arvand_before_") and name.endswith(".db"):
+        if rel in keep_rels["before"]:
+            return "review", "before-keep", True
+        return "remove", "before", True
+    return "review", "doc", True
+
+
+def _newest_rels(rows: list[dict], pred, keep: int) -> set[str]:
+    matched = [row for row in rows if pred(row)]
+    matched.sort(key=lambda row: row.get("modified_at") or "", reverse=True)
+    return {row["rel"] for row in matched[:keep]}
+
+
+def data_files(live_url: str) -> tuple[list[dict], dict]:
+    """Every file under the plant data folder, largest first, with a keep / remove hint."""
+    import shutil
+
+    data_dir = data_root()
+    live = sqlite_path_from_url(live_url)
+    rows: list[dict] = []
+    for path in data_dir.rglob("*"):
+        if not path.is_file() or path.name.startswith("."):
+            continue
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        rel = str(path.relative_to(data_dir)).replace("\\", "/")
+        rows.append(
+            {
+                "key": rel,
+                "label": rel,
+                "section": path.parent.name if path.parent != data_dir else "data",
+                "path": str(path.resolve()),
+                "rel": rel,
+                "exists": True,
+                "is_dir": False,
+                "size_bytes": stat.st_size,
+                "modified_at": datetime.utcfromtimestamp(stat.st_mtime).isoformat() + "Z",
+                "in_use": bool(live and path.resolve() == live.resolve()),
+            }
+        )
+    keep_rels = {
+        "pre": _newest_rels(rows, lambda row: row["label"].startswith("backups/pre_update_") or row["label"].startswith("pre_update_"), 1),
+        "auto": _newest_rels(rows, lambda row: "/pvc_arvand_backup_" in f"/{row['label']}" or row["label"].startswith("pvc_arvand_backup_"), 2),
+        "before": _newest_rels(rows, lambda row: "pvc_arvand_before_" in row["label"], 1),
+    }
+    reclaimable = 0
+    for row in rows:
+        advice, reason, removable = _advice_for(Path(row["path"]), live, keep_rels)
+        row["advice"] = advice
+        row["advice_key"] = reason
+        row["removable"] = removable
+        if advice == "remove":
+            reclaimable += int(row["size_bytes"] or 0)
+    rows.sort(key=lambda row: int(row["size_bytes"] or 0), reverse=True)
+    usage = shutil.disk_usage(data_dir)
+    disk = {
+        "total": usage.total,
+        "used": usage.used,
+        "free": usage.free,
+        "app_bytes": sum(int(row["size_bytes"] or 0) for row in rows),
+        "reclaimable": reclaimable,
+        "live_bytes": next((int(row["size_bytes"] or 0) for row in rows if row["in_use"]), 0),
+    }
+    return rows, disk
+
+
+def delete_data_file(path_str: str, live_url: str) -> int:
+    """Delete one file the report marks removable. Returns the freed size."""
+    data_dir = data_root().resolve()
+    target = Path(path_str).resolve()
+    if target != data_dir and data_dir not in target.parents:
+        raise ValueError("That file is outside the plant data folder")
+    if not target.is_file():
+        raise ValueError("File not found")
+    files, _disk = data_files(live_url)
+    match = next((row for row in files if Path(row["path"]).resolve() == target), None)
+    if match is None or not match["removable"]:
+        raise ValueError("This file is part of the running plant database and cannot be deleted")
+    size = int(match["size_bytes"] or 0)
+    target.unlink()
+    return size
+
+
 def _file_info(key: str, label: str, section: str, path: Path, *, in_use: bool = False) -> dict:
     exists = path.exists()
     stat = path.stat() if exists else None
@@ -180,7 +287,7 @@ def _table_sections(engine: Engine) -> list[dict]:
                 groups["application"].append(row)
 
     def pack(key: str, label: str, tables: list[dict]) -> dict:
-        tables = sorted(tables, key=lambda t: t["name"])
+        tables = sorted(tables, key=lambda t: (-t["rows"], t["name"]))
         return {
             "key": key,
             "label": label,
@@ -204,30 +311,11 @@ def inventory(*, live_url: str) -> dict:
     live_path = sqlite_path_from_url(live_url)
     local_path = local_sqlite_path()
     data_dir = data_root()
-    files = [
-        _file_info("data_dir", "Application data folder", "folders", data_dir, in_use=True),
-        _file_info("local_db", "Local SQLite database", "database", local_path, in_use=bool(live_path and live_path == local_path.resolve())),
-        _file_info("local_wal", "SQLite write-ahead log", "database", Path(str(local_path) + "-wal")),
-        _file_info("local_shm", "SQLite shared-memory file", "database", Path(str(local_path) + "-shm")),
-        _file_info("profile", "Connection profile", "database", profile_path(), in_use=profile.get("mode") == "online"),
-        _file_info("jwt", "Signing key", "security", data_dir / "jwt_secret.txt"),
-        _file_info("backups_dir", "Backups folder", "folders", data_dir / "backups"),
-    ]
+    files, disk = data_files(live_url)
     seed = seed_db_path()
-    if seed:
+    if seed and data_dir.resolve() not in seed.resolve().parents and seed.resolve() != data_dir.resolve():
         files.append(_file_info("seed", "Bundled seed database", "bundled", seed))
-    if live_path and live_path.resolve() != local_path.resolve():
-        files.insert(1, _file_info("active_db", "Active SQLite database", "database", live_path, in_use=True))
-        files.insert(2, _file_info("active_wal", "Active write-ahead log", "database", Path(str(live_path) + "-wal")))
-        files.insert(3, _file_info("active_shm", "Active shared-memory file", "database", Path(str(live_path) + "-shm")))
-
-    optional_missing = {"local_wal", "local_shm", "active_wal", "active_shm"}
-    files = [item for item in files if item["exists"] or item["key"] not in optional_missing]
-
-    backups_dir = data_dir / "backups"
-    if backups_dir.is_dir():
-        for backup in sorted(backups_dir.glob("pvc_arvand_backup_*.db"), key=lambda p: p.stat().st_mtime, reverse=True):
-            files.append(_file_info(f"backup:{backup.name}", backup.name, "backups", backup))
+        files.sort(key=lambda row: int(row.get("size_bytes") or 0), reverse=True)
 
     from .database import engine
 
@@ -247,6 +335,7 @@ def inventory(*, live_url: str) -> dict:
         "env_locked": env_overrides_url(),
         "online": online,
         "files": files,
+        "disk": disk,
         "sections": sections,
         "can_download": True,
     }

@@ -1443,6 +1443,18 @@ export type DatabaseFileInfo = {
   size_bytes: number | null;
   modified_at: string | null;
   in_use: boolean;
+  advice?: "keep" | "remove" | "review";
+  advice_key?: string;
+  removable?: boolean;
+};
+
+export type DatabaseDisk = {
+  total: number;
+  used: number;
+  free: number;
+  app_bytes: number;
+  reclaimable: number;
+  live_bytes: number;
 };
 
 export type DatabaseSection = {
@@ -1462,6 +1474,7 @@ export type DatabaseStatus = {
   env_locked: boolean;
   online: Record<string, unknown> & { password_set?: boolean; kind?: string };
   files: DatabaseFileInfo[];
+  disk?: DatabaseDisk;
   sections: DatabaseSection[];
   can_download: boolean;
 };
@@ -1543,6 +1556,8 @@ export const databaseApi = {
   reveal: async (path: string): Promise<void> => {
     await apiClient.post("/database/reveal", { path });
   },
+  deleteFile: async (path: string): Promise<{ ok: boolean; freed: number }> =>
+    (await apiClient.post("/database/delete-file", { path })).data,
   download: async (): Promise<void> => {
     const { data, headers } = await apiClient.get("/database/download", { responseType: "blob" });
     const match = /filename="?([^"]+)"?/i.exec(String(headers["content-disposition"] || ""));

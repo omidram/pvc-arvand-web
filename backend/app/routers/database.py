@@ -43,6 +43,10 @@ class RevealPayload(BaseModel):
     path: str = Field(min_length=1)
 
 
+class DeleteFilePayload(BaseModel):
+    path: str = Field(min_length=1)
+
+
 @router.get("/status")
 def database_status(_admin: models.User = Depends(require_admin)):
     return dbc.inventory(live_url=settings.DATABASE_URL)
@@ -87,6 +91,15 @@ def download_database(_admin: models.User = Depends(require_admin)):
         media_type="application/octet-stream",
         background=background,
     )
+
+
+@router.post("/delete-file")
+def delete_database_file(payload: DeleteFilePayload, _admin: models.User = Depends(require_admin)):
+    try:
+        freed = dbc.delete_data_file(payload.path, settings.DATABASE_URL)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, "freed": freed, **dbc.inventory(live_url=settings.DATABASE_URL)}
 
 
 @router.post("/reveal")
