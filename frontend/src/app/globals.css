@@ -184,8 +184,8 @@ html[data-theme="dark"] .ui-table tbody tr:not([data-selected="true"]):hover {
 /* Sign-in: refinery schematic backdrop + softer card depth. */
 .login-stage {
   background:
-    linear-gradient(180deg, rgba(255, 246, 214, 0.38) 0%, rgba(169, 124, 28, 0.3) 100%),
-    url("/refinery-schematic.svg"),
+    linear-gradient(180deg, rgba(255, 247, 218, 0.22) 0%, rgba(123, 66, 15, 0.18) 100%),
+    url("/login-refinery.jpg"),
     linear-gradient(180deg, #d4d0c8 0%, #b7b3ab 100%);
   background-size: cover;
   background-position: center;
@@ -193,8 +193,8 @@ html[data-theme="dark"] .ui-table tbody tr:not([data-selected="true"]):hover {
 
 html[data-theme="dark"] .login-stage {
   background:
-    linear-gradient(180deg, rgba(8, 16, 31, 0.74) 0%, rgba(18, 25, 40, 0.82) 100%),
-    url("/refinery-schematic.svg"),
+    linear-gradient(180deg, rgba(10, 14, 22, 0.66) 0%, rgba(26, 17, 10, 0.5) 100%),
+    url("/login-refinery.jpg"),
     linear-gradient(180deg, #1e2534 0%, #121825 100%);
   background-size: cover;
   background-position: center;
@@ -202,7 +202,7 @@ html[data-theme="dark"] .login-stage {
 }
 
 .login-logo {
-  filter: drop-shadow(0 10px 22px rgba(0, 0, 0, 0.2));
+  filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.24));
 }
 
 .login-card {
@@ -2487,14 +2487,15 @@ html[data-theme="dark"] .vh-custom-range {
 
 .login-koku-footer {
   font-family: "Koku", "Vazirmatn", Tahoma, sans-serif;
-  font-size: 0.82rem;
+  font-size: 0.9rem;
   font-weight: 600;
   line-height: 1.55;
-  color: var(--win-muted);
+  color: color-mix(in srgb, var(--win-text) 72%, white);
+  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.28);
 }
 .login-koku-footer .login-koku-copy {
   margin-top: 0.25rem;
-  font-size: 0.75rem;
+  font-size: 0.82rem;
   opacity: 0.9;
 }
 

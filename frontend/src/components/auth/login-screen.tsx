@@ -52,12 +52,12 @@ export function LoginScreen() {
       >
         {resolvedTheme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
       </button>
-      <div className="login-logo flex h-24 w-[min(100%,22rem)] shrink-0 items-center justify-center p-1">
+      <div className="login-logo flex h-28 w-[min(100%,24rem)] shrink-0 items-center justify-center p-1">
         <Image
           src="/logo-arvand.png"
           alt="Arvand Petrochemical Company"
-          width={360}
-          height={120}
+          width={420}
+          height={140}
           className="h-full w-auto max-w-full object-contain"
           priority
           loading="eager"
@@ -66,15 +66,15 @@ export function LoginScreen() {
       <div className="login-card w-full max-w-md border-2 border-[var(--win-border-light)] [border-style:outset] bg-[var(--win-face)]">
         <div className="flex items-center justify-between gap-3 border-b-2 border-[var(--win-border-shadow)] bg-gradient-to-r from-[var(--win-navy)] to-[var(--win-navy-mid)] px-4 py-3">
           <div className="min-w-0 flex-1">
-            <div className="text-sm font-bold leading-snug text-white">{t("app.name")}</div>
-            <div className="text-[10px] text-cyan-100">{t("app.subtitle")}</div>
+            <div className="text-[15px] font-bold leading-snug text-white">{t("app.name")}</div>
+            <div className="text-[11px] text-cyan-100">{t("app.subtitle")}</div>
           </div>
-          <div className="flex h-12 w-28 shrink-0 items-center justify-center bg-transparent p-0">
+          <div className="flex h-14 w-32 shrink-0 items-center justify-center bg-transparent p-0">
             <Image
               src="/logo-arvand.png"
               alt="Arvand Petrochemical Company"
-              width={120}
-              height={48}
+              width={138}
+              height={56}
               className="h-full w-auto object-contain"
             />
           </div>
@@ -89,9 +89,9 @@ export function LoginScreen() {
           data-bwignore="true"
           data-form-type="other"
         >
-          <h1 className="text-sm font-bold text-[var(--win-text)]">{t("auth.loginTitle")}</h1>
+          <h1 className="text-[15px] font-bold text-[var(--win-text)]">{t("auth.loginTitle")}</h1>
           {directoryQuery.data?.enabled && (
-            <p className="text-xs text-[var(--win-muted)]">
+            <p className="text-[13px] text-[var(--win-muted)]">
               {directoryQuery.data.domain
                 ? t("auth.adHint", { domain: directoryQuery.data.domain })
                 : t("auth.adHintGeneric")}
