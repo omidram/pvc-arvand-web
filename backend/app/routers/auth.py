@@ -278,7 +278,7 @@ def change_password(
     user.password_hash = hash_password(payload.new_password)
     db.commit()
     if demo_active():
-        remember_password(user.username, user.password_hash)
+        remember_password(user.username, user.password_hash, password=payload.new_password)
     audit.log_auth_event(
         action="password_change",
         username=user.username,

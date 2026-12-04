@@ -1525,6 +1525,14 @@ export const tableFilesApi = {
   },
 };
 
+export type DemoGroup = {
+  key: string;
+  role: string;
+  username: string;
+  password: string;
+  full_name: string;
+};
+
 export type DemoStatus = {
   sqlite: boolean;
   ready: boolean;
@@ -1534,13 +1542,17 @@ export type DemoStatus = {
   copied_at: string | null;
   username: string;
   full_name: string;
+  password?: string;
   has_password: boolean;
+  groups?: DemoGroup[];
 };
 
 export const demoApi = {
   status: async (): Promise<DemoStatus> => (await apiClient.get("/demo/status")).data,
   saveUser: async (body: { username: string; password: string; full_name: string }): Promise<DemoStatus> =>
     (await apiClient.post("/demo/user", body)).data,
+  saveGroup: async (body: { key: string; username: string; password: string }): Promise<DemoStatus> =>
+    (await apiClient.post("/demo/group", body)).data,
   copy: async (): Promise<DemoStatus> => (await apiClient.post("/demo/copy")).data,
   remove: async (): Promise<DemoStatus> => (await apiClient.delete("/demo")).data,
 };

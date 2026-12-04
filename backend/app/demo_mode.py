@@ -68,14 +68,40 @@ def _write_account(data: dict) -> None:
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+# One demo login per plant group. The role name is the built-in access level.
+DEMO_GROUPS: list[tuple[str, str]] = [
+    ("cellshop", "Cell shop"),
+    ("inspection", "Inspector"),
+    ("process", "سرپرست فرآیند"),
+    ("warehouse", "سرپرست انبار"),
+    ("procurement", "سرپرست تدارکات"),
+    ("operation", "بهره‌بردار"),
+]
+_GROUP_KEYS = {key for key, _role in DEMO_GROUPS}
+_GROUP_ROLE = dict(DEMO_GROUPS)
+
+
 def configured_username() -> str:
     return str(_read_account().get("username") or "").strip()
 
 
+def _saved_names(account: dict | None = None) -> set[str]:
+    data = account if account is not None else _read_account()
+    names: set[str] = set()
+    admin = str(data.get("username") or "").strip()
+    if admin:
+        names.add(admin.casefold())
+    for item in data.get("groups") or []:
+        if isinstance(item, dict):
+            name = str(item.get("username") or "").strip()
+            if name:
+                names.add(name.casefold())
+    return names
+
+
 def is_demo_username(username: str) -> bool:
     name = (username or "").strip()
-    saved = configured_username()
-    return bool(name and saved and name.casefold() == saved.casefold())
+    return bool(name) and name.casefold() in _saved_names()
 
 
 def copying() -> bool:
@@ -136,8 +162,27 @@ def status() -> dict:
         "copied_at": account.get("copied_at"),
         "username": account.get("username") or "",
         "full_name": account.get("full_name") or "",
+        "password": account.get("password") or "",
         "has_password": bool(account.get("password_hash")),
+        "groups": _group_status(account),
     }
+
+
+def _group_status(account: dict) -> list[dict]:
+    saved = {str(item.get("key")): item for item in (account.get("groups") or []) if isinstance(item, dict)}
+    rows = []
+    for key, role_name in DEMO_GROUPS:
+        item = saved.get(key) or {}
+        rows.append(
+            {
+                "key": key,
+                "role": role_name,
+                "username": item.get("username") or "",
+                "password": item.get("password") or "",
+                "full_name": item.get("full_name") or "",
+            }
+        )
+    return rows
 
 
 def save_user(username: str, password: str, full_name: str | None) -> dict:
@@ -150,24 +195,74 @@ def save_user(username: str, password: str, full_name: str | None) -> dict:
     if name.casefold() in _live_names():
         raise HTTPException(status_code=400, detail="This username already belongs to a plant account. Choose another.")
     account = _read_account()
+    previous_admin = str(account.get("username") or "").strip()
+    others = _saved_names(account)
+    others.discard(previous_admin.casefold())
+    if name.casefold() in others:
+        raise HTTPException(status_code=400, detail="This username is already used by another demo account")
     account["username"] = name
+    account["previous_username"] = previous_admin
     account["full_name"] = (full_name or "").strip() or name
+    account["password"] = password
     account["password_hash"] = hash_password(password)
     _write_account(account)
     if demo_db_path().is_file():
-        _upsert_user(account)
+        _sync_accounts(account)
     return status()
 
 
-def remember_password(username: str, password_hash: str) -> None:
+def save_group(key: str, username: str, password: str) -> dict:
+    if demo_active():
+        raise HTTPException(status_code=403, detail="Demo management is only available from a plant administrator")
+    if key not in _GROUP_KEYS:
+        raise HTTPException(status_code=404, detail="Unknown demo group")
+    name = (username or "").strip()
+    if len(name) < 3 or len(name) > 50 or any(ch.isspace() for ch in name):
+        raise HTTPException(status_code=400, detail="Username must be 3–50 characters with no spaces")
+    require_password_strength(password, username=name)
+    if name.casefold() in _live_names():
+        raise HTTPException(status_code=400, detail="This username already belongs to a plant account. Choose another.")
+    account = _read_account()
+    groups = [item for item in (account.get("groups") or []) if isinstance(item, dict)]
+    current = next((item for item in groups if item.get("key") == key), None)
+    taken = _saved_names(account)
+    if current and current.get("username"):
+        taken.discard(str(current["username"]).strip().casefold())
+    if name.casefold() in taken:
+        raise HTTPException(status_code=400, detail="This username is already used by another demo account")
+    row = {
+        "key": key,
+        "username": name,
+        "password": password,
+        "password_hash": hash_password(password),
+        "full_name": name,
+        "previous": (current or {}).get("username") or "",
+    }
+    account["groups"] = [item for item in groups if item.get("key") != key] + [row]
+    _write_account(account)
+    if demo_db_path().is_file():
+        _sync_accounts(account)
+    return status()
+
+
+def remember_password(username: str, password_hash: str, password: str | None = None) -> None:
     """Keep a password change made inside the demo so the next copy restores it."""
-    if not is_demo_username(username):
-        return
     account = _read_account()
     if not account:
         return
-    account["password_hash"] = password_hash
-    _write_account(account)
+    folded = (username or "").strip().casefold()
+    if str(account.get("username") or "").strip().casefold() == folded:
+        account["password_hash"] = password_hash
+        # Plain text is only known when Settings set it; a change inside the demo clears the shown value.
+        account["password"] = password if password is not None else ""
+        _write_account(account)
+        return
+    for item in account.get("groups") or []:
+        if isinstance(item, dict) and str(item.get("username") or "").strip().casefold() == folded:
+            item["password_hash"] = password_hash
+            item["password"] = password if password is not None else ""
+            _write_account(account)
+            return
 
 
 def delete_database() -> dict:
@@ -200,7 +295,7 @@ def start_copy() -> dict:
             _copy_file()
             account = _read_account()
             if account.get("username") and account.get("password_hash"):
-                _upsert_user(account)
+                _sync_accounts(account)
             account = _read_account()
             account["copied_at"] = datetime.now(timezone.utc).isoformat()
             _write_account(account)
@@ -239,34 +334,70 @@ def _copy_file() -> None:
     partial.replace(dest)
 
 
-def _upsert_user(account: dict) -> None:
+def _sync_accounts(account: dict) -> None:
+    """Write the demo admin and every group login onto the copy, with that group's access."""
+    from .auth import seed_default_roles
+
     eng = demo_engine()
     db = sessionmaker(bind=eng)()
     try:
-        name = str(account["username"]).strip()
-        user = db.query(models.User).filter(models.User.username.ilike(name)).first()
-        if user is None:
-            user = models.User(
-                username=name,
-                full_name=account.get("full_name") or name,
+        seed_default_roles(db)
+        if account.get("username") and account.get("password_hash"):
+            _write_login(
+                db,
+                name=str(account["username"]).strip(),
+                full_name=account.get("full_name") or account["username"],
                 password_hash=account["password_hash"],
                 role="admin",
                 role_id=None,
-                is_active=True,
-                auth_source="local",
+                previous=str(account.get("previous_username") or ""),
             )
-            db.add(user)
-        else:
-            user.username = name
-            user.full_name = account.get("full_name") or user.full_name or name
-            user.password_hash = account["password_hash"]
-            user.role = "admin"
-            user.role_id = None
-            user.is_active = True
-            user.auth_source = "local"
+        for item in account.get("groups") or []:
+            if not isinstance(item, dict) or not item.get("username") or not item.get("password_hash"):
+                continue
+            role_name = _GROUP_ROLE.get(str(item.get("key")))
+            role = db.query(models.AppRole).filter(models.AppRole.name == role_name).first() if role_name else None
+            if role is None:
+                raise RuntimeError(f"Access level '{role_name}' is missing from the demo database")
+            _write_login(
+                db,
+                name=str(item["username"]).strip(),
+                full_name=item.get("full_name") or item["username"],
+                password_hash=item["password_hash"],
+                role="user",
+                role_id=role.id,
+                previous=str(item.get("previous") or ""),
+            )
         db.commit()
     finally:
         db.close()
+
+
+def _write_login(db, *, name: str, full_name: str, password_hash: str, role: str, role_id: int | None, previous: str) -> None:
+    user = None
+    if previous and previous.casefold() != name.casefold():
+        user = db.query(models.User).filter(models.User.username.ilike(previous)).first()
+    if user is None:
+        user = db.query(models.User).filter(models.User.username.ilike(name)).first()
+    if user is None:
+        user = models.User(
+            username=name,
+            full_name=full_name,
+            password_hash=password_hash,
+            role=role,
+            role_id=role_id,
+            is_active=True,
+            auth_source="local",
+        )
+        db.add(user)
+        return
+    user.username = name
+    user.full_name = full_name
+    user.password_hash = password_hash
+    user.role = role
+    user.role_id = role_id
+    user.is_active = True
+    user.auth_source = "local"
 
 
 def authenticate(username: str, password: str):

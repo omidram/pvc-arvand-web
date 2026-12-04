@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from ..auth import get_current_user
-from ..demo_mode import delete_database, save_user, start_copy, status
+from ..demo_mode import delete_database, save_group, save_user, start_copy, status
 from ..demo_scope import demo_active
 from .. import models
 
@@ -25,6 +25,12 @@ class DemoUserIn(BaseModel):
     full_name: str = ""
 
 
+class DemoGroupIn(BaseModel):
+    key: str = Field(min_length=1, max_length=40)
+    username: str = Field(min_length=1, max_length=50)
+    password: str = Field(min_length=1, max_length=128)
+
+
 @router.get("/status")
 def demo_status(_admin: models.User = Depends(_plant_admin)):
     return status()
@@ -33,6 +39,11 @@ def demo_status(_admin: models.User = Depends(_plant_admin)):
 @router.post("/user")
 def demo_user(payload: DemoUserIn, _admin: models.User = Depends(_plant_admin)):
     return save_user(payload.username, payload.password, payload.full_name)
+
+
+@router.post("/group")
+def demo_group(payload: DemoGroupIn, _admin: models.User = Depends(_plant_admin)):
+    return save_group(payload.key, payload.username, payload.password)
 
 
 @router.post("/copy")
