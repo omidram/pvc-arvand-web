@@ -187,7 +187,6 @@ export function DataTable<T extends object>({
                       : idx % 2 === 0
                         ? "bg-[var(--win-input)]"
                         : "bg-[var(--win-row-alt)]",
-                    !selected && "hover:bg-[#2f6fc5] hover:text-white",
                     onRowClick && "cursor-pointer"
                   )}
                 >

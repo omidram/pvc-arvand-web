@@ -99,10 +99,110 @@ body {
   background: var(--win-face-hi);
 }
 
-/* Recharts tooltip/legend inherit the app font */
+/* Recharts: one readable tooltip and a quieter grid for every existing chart. */
 .recharts-wrapper,
 .recharts-wrapper * {
   font-family: Tahoma, "Segoe UI", "Vazirmatn", Arial, sans-serif;
+}
+
+.recharts-default-tooltip {
+  border: 1px solid #dbe3ee !important;
+  border-radius: 10px !important;
+  background: rgba(255, 255, 255, 0.96) !important;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14) !important;
+  padding: 8px 10px !important;
+  color: #0f172a !important;
+}
+
+.recharts-tooltip-label {
+  margin-bottom: 4px !important;
+  font-weight: 700 !important;
+  color: #0f172a !important;
+}
+
+.recharts-cartesian-grid line {
+  stroke: #e2e8f0;
+}
+
+.recharts-line-curve,
+.recharts-area-curve {
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.recharts-cartesian-axis-tick text {
+  fill: #475569;
+}
+
+.recharts-legend-item-text {
+  color: #334155 !important;
+}
+
+html[data-theme="dark"] .recharts-default-tooltip {
+  border-color: #334155 !important;
+  background: rgba(15, 23, 42, 0.96) !important;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45) !important;
+  color: #e2e8f0 !important;
+}
+
+html[data-theme="dark"] .recharts-tooltip-label,
+html[data-theme="dark"] .recharts-tooltip-item {
+  color: #e2e8f0 !important;
+}
+
+html[data-theme="dark"] .recharts-cartesian-grid line {
+  stroke: #334155;
+}
+
+html[data-theme="dark"] .recharts-cartesian-axis-tick text,
+html[data-theme="dark"] .recharts-legend-item-text {
+  fill: #cbd5e1;
+  color: #cbd5e1 !important;
+}
+
+/* Tables: a navy rule under the title row, and a tint on hover instead of inverting the row. */
+html[data-ui="access"] .ui-table thead tr:first-child > th {
+  box-shadow: inset 0 -2px 0 var(--win-navy);
+}
+
+.ui-table tbody tr {
+  transition: background-color 0.12s ease;
+}
+
+.ui-table tbody tr:not([data-selected="true"]):hover {
+  background: #d7e6fb;
+}
+
+html[data-theme="dark"] .ui-table tbody tr:not([data-selected="true"]):hover {
+  background: #2c4a73;
+}
+
+.ui-table tbody tr[data-selected="true"] td {
+  border-color: transparent;
+}
+
+/* Sign-in: the logo sits on a light plate, the form card is the only heavy edge. */
+.login-stage {
+  background:
+    radial-gradient(680px 280px at 50% 0%, rgba(10, 36, 106, 0.18), transparent 70%),
+    linear-gradient(180deg, #c8c4bc 0%, #d4d0c8 40%, #b7b3ab 100%);
+}
+
+html[data-theme="dark"] .login-stage {
+  background:
+    radial-gradient(680px 280px at 50% 0%, rgba(47, 90, 168, 0.35), transparent 70%),
+    linear-gradient(180deg, #2a2a2a 0%, #3a3a3a 100%);
+}
+
+.login-logo {
+  background: #fff;
+  border-radius: 12px;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.12);
+}
+
+.login-card {
+  border-radius: 4px;
+  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.18);
 }
 
 /* Uhde Access EAP main menu — locked to classic silver, matching the original form. */
@@ -3350,9 +3450,21 @@ button.mon-history-link {
 
 .online-users-panel {
   padding: 8px 10px;
-  background: #fff;
-  border: 2px inset #fff;
+  background: var(--win-input);
+  color: var(--win-text);
+  border: 2px inset var(--win-border-shadow);
   font-size: 12px;
+}
+
+html[data-theme="dark"] .online-users-pop {
+  background: var(--win-input);
+  color: var(--win-text);
+  border-color: var(--win-border-shadow);
+}
+
+html[data-theme="dark"] .online-users-pop li,
+html[data-theme="dark"] .online-users-panel li {
+  border-bottom-color: var(--win-border-shadow);
 }
 
 .online-users-panel ul {

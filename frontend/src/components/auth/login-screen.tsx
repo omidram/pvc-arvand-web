@@ -43,7 +43,7 @@ export function LoginScreen() {
   }
 
   return (
-    <div className="relative flex min-h-screen w-full flex-col items-center justify-center gap-5 bg-[var(--win-face-dark)] p-4">
+    <div className="login-stage relative flex min-h-screen w-full flex-col items-center justify-center gap-5 p-4">
       <button
         onClick={toggleTheme}
         title={t(resolvedTheme === "dark" ? "common.switchToLight" : "common.switchToDark")}
@@ -52,7 +52,7 @@ export function LoginScreen() {
       >
         {resolvedTheme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
       </button>
-      <div className="flex h-28 w-[min(100%,22rem)] shrink-0 items-center justify-center bg-transparent p-1">
+      <div className="login-logo flex h-28 w-[min(100%,22rem)] shrink-0 items-center justify-center p-2">
         <Image
           src="/logo-arvand.png"
           alt="Arvand Petrochemical Company"
@@ -63,7 +63,7 @@ export function LoginScreen() {
           loading="eager"
         />
       </div>
-      <div className="w-full max-w-md border-2 border-[var(--win-border-light)] [border-style:outset] bg-[var(--win-face)] shadow-lg">
+      <div className="login-card w-full max-w-md border-2 border-[var(--win-border-light)] [border-style:outset] bg-[var(--win-face)]">
         <div className="flex items-center justify-between gap-3 border-b-2 border-[var(--win-border-shadow)] bg-gradient-to-r from-[var(--win-navy)] to-[var(--win-navy-mid)] px-4 py-3">
           <div className="min-w-0 flex-1">
             <div className="text-sm font-bold leading-snug text-white">{t("app.name")}</div>
