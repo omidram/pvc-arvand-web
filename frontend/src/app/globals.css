@@ -181,24 +181,21 @@ html[data-theme="dark"] .ui-table tbody tr:not([data-selected="true"]):hover {
   border-color: transparent;
 }
 
-/* Sign-in: refinery schematic backdrop + softer card depth. */
+/* Sign-in: soft gradient and corner shade, no photo. */
 .login-stage {
   background:
-    linear-gradient(180deg, rgba(255, 247, 218, 0.22) 0%, rgba(123, 66, 15, 0.18) 100%),
-    url("/login-refinery.jpg"),
-    linear-gradient(180deg, #d4d0c8 0%, #b7b3ab 100%);
-  background-size: cover;
-  background-position: center;
+    radial-gradient(900px 420px at 50% -10%, rgba(255, 255, 255, 0.62), transparent 62%),
+    radial-gradient(540px 300px at 8% 100%, rgba(10, 36, 106, 0.16), transparent 70%),
+    radial-gradient(480px 260px at 94% 88%, rgba(47, 90, 168, 0.14), transparent 68%),
+    linear-gradient(165deg, #ece8e0 0%, #d4d0c8 46%, #bdb8ae 100%);
 }
 
 html[data-theme="dark"] .login-stage {
   background:
-    linear-gradient(180deg, rgba(10, 14, 22, 0.66) 0%, rgba(26, 17, 10, 0.5) 100%),
-    url("/login-refinery.jpg"),
-    linear-gradient(180deg, #1e2534 0%, #121825 100%);
-  background-size: cover;
-  background-position: center;
-  background-blend-mode: multiply, normal, normal;
+    radial-gradient(860px 400px at 50% -8%, rgba(96, 140, 210, 0.32), transparent 62%),
+    radial-gradient(480px 260px at 6% 100%, rgba(10, 36, 106, 0.5), transparent 72%),
+    radial-gradient(440px 240px at 96% 86%, rgba(30, 64, 120, 0.42), transparent 70%),
+    linear-gradient(165deg, #323a4a 0%, #1e2430 50%, #12161e 100%);
 }
 
 .login-logo {
@@ -2490,8 +2487,13 @@ html[data-theme="dark"] .vh-custom-range {
   font-size: 0.9rem;
   font-weight: 600;
   line-height: 1.55;
-  color: color-mix(in srgb, var(--win-text) 72%, white);
-  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.28);
+  color: #1a2744;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+html[data-theme="dark"] .login-koku-footer {
+  color: #e8eef8;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
 }
 .login-koku-footer .login-koku-copy {
   margin-top: 0.25rem;
