@@ -52,7 +52,7 @@ export function LoginScreen() {
       >
         {resolvedTheme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
       </button>
-      <div className="login-logo flex h-28 w-[min(100%,22rem)] shrink-0 items-center justify-center p-2">
+      <div className="login-logo flex h-24 w-[min(100%,22rem)] shrink-0 items-center justify-center p-1">
         <Image
           src="/logo-arvand.png"
           alt="Arvand Petrochemical Company"

@@ -181,28 +181,34 @@ html[data-theme="dark"] .ui-table tbody tr:not([data-selected="true"]):hover {
   border-color: transparent;
 }
 
-/* Sign-in: the logo sits on a light plate, the form card is the only heavy edge. */
+/* Sign-in: refinery schematic backdrop + softer card depth. */
 .login-stage {
   background:
-    radial-gradient(680px 280px at 50% 0%, rgba(10, 36, 106, 0.18), transparent 70%),
-    linear-gradient(180deg, #c8c4bc 0%, #d4d0c8 40%, #b7b3ab 100%);
+    linear-gradient(180deg, rgba(255, 246, 214, 0.38) 0%, rgba(169, 124, 28, 0.3) 100%),
+    url("/refinery-schematic.svg"),
+    linear-gradient(180deg, #d4d0c8 0%, #b7b3ab 100%);
+  background-size: cover;
+  background-position: center;
 }
 
 html[data-theme="dark"] .login-stage {
   background:
-    radial-gradient(680px 280px at 50% 0%, rgba(47, 90, 168, 0.35), transparent 70%),
-    linear-gradient(180deg, #2a2a2a 0%, #3a3a3a 100%);
+    linear-gradient(180deg, rgba(8, 16, 31, 0.74) 0%, rgba(18, 25, 40, 0.82) 100%),
+    url("/refinery-schematic.svg"),
+    linear-gradient(180deg, #1e2534 0%, #121825 100%);
+  background-size: cover;
+  background-position: center;
+  background-blend-mode: multiply, normal, normal;
 }
 
 .login-logo {
-  background: #fff;
-  border-radius: 12px;
-  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.12);
+  filter: drop-shadow(0 10px 22px rgba(0, 0, 0, 0.2));
 }
 
 .login-card {
-  border-radius: 4px;
-  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.18);
+  border-radius: 8px;
+  backdrop-filter: blur(2px);
+  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.28);
 }
 
 /* Uhde Access EAP main menu — locked to classic silver, matching the original form. */
