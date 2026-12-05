@@ -65,7 +65,7 @@ def _cpu_percent() -> float | None:
     global _cpu_cache
     now = time.monotonic()
     with _cpu_lock:
-        if _cpu_cache is not None and now - _cpu_cache[0] < 2:
+        if _cpu_cache is not None and now - _cpu_cache[0] < 8:
             return _cpu_cache[1]
     first = _cpu_ticks()
     if first is None:
@@ -215,7 +215,21 @@ def _round(value: float | None, digits: int = 1) -> float | None:
     return round(float(value), digits)
 
 
+_snap_cache: tuple[float, dict] | None = None
+
+
 def snapshot() -> dict:
+    """Machine meters. Reused for a few seconds so the page poll does not resample the CPU every time."""
+    global _snap_cache
+    now = time.monotonic()
+    if _snap_cache is not None and now - _snap_cache[0] < 8:
+        return dict(_snap_cache[1])
+    data = _snapshot()
+    _snap_cache = (time.monotonic(), data)
+    return dict(data)
+
+
+def _snapshot() -> dict:
     cpu_count = os.cpu_count() or 1
     cpu_percent = _cpu_percent()
     memory = _memory()

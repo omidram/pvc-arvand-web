@@ -245,8 +245,19 @@ export type MachineResources = {
   engaged_percent: number | null;
 };
 
+export type SpeedSample = MachineResources & {
+  server_ms: number;
+  db_ms: number;
+  db_gb: number | null;
+  online_users: number;
+  api_samples: number;
+  api_median_ms: number | null;
+  api_slow_ms: number | null;
+};
+
 export const systemApi = {
   resources: async (): Promise<MachineResources> => (await apiClient.get("/system/resources")).data,
+  speed: async (): Promise<SpeedSample> => (await apiClient.get("/system/speed")).data,
 };
 
 export const remarksApi = resource<T.Remark>("/remarks");

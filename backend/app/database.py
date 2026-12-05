@@ -21,6 +21,27 @@ _sqlite = settings.DATABASE_URL.startswith("sqlite")
 # timeout is SQLite's busy wait, in seconds. Voltage sync, Excel import and
 # the web UI share one file; wait instead of failing with "database is locked".
 connect_args = {"check_same_thread": False, "timeout": 120} if _sqlite else {}
+
+
+def _sqlite_cache_kb() -> int:
+    """Larger page cache only when the computer still has RAM to spare."""
+    try:
+        from .system_resources import _memory
+
+        memory = _memory()
+    except Exception:
+        memory = None
+    if not memory:
+        return 65536
+    total, used = memory
+    free = total - used
+    if total >= 8 * 1024**3 and free >= 3 * 1024**3:
+        return 262144
+    if total >= 4 * 1024**3 and free >= 1536 * 1024**2:
+        return 131072
+    return 65536
+
+
 def tune_sqlite(dbapi_connection, connection_record) -> None:
     """Wait out a brief lock instead of failing the password update immediately.
 
@@ -37,9 +58,9 @@ def tune_sqlite(dbapi_connection, connection_record) -> None:
         # "disk I/O error" on the next read, including the users table.
         cursor.execute("PRAGMA mmap_size=0")
         cursor.execute("PRAGMA temp_store=MEMORY")
-        # 64 MiB page cache. The voltage history is large; the default 2 MiB
-        # makes every dashboard read hit the disk again.
-        cursor.execute("PRAGMA cache_size=-65536")
+        # 64 MiB page cache, or more when the machine still has free RAM.
+        # The default 2 MiB makes every dashboard read hit the disk again.
+        cursor.execute(f"PRAGMA cache_size=-{_sqlite_cache_kb()}")
     finally:
         cursor.close()
 

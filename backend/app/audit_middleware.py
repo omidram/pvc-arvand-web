@@ -92,6 +92,7 @@ class AuditMiddleware(BaseHTTPMiddleware):
 
             request = Request(request.scope, receive)
 
+        started = time.perf_counter()
         try:
             response = await call_next(request)
         except Exception:
@@ -124,6 +125,10 @@ class AuditMiddleware(BaseHTTPMiddleware):
                 status_code=response.status_code,
             )
 
+        if path.startswith("/api") and path not in {"/api/system/speed", "/api/system/resources"}:
+            from .request_pace import note
+
+            note((time.perf_counter() - started) * 1000)
         audit.clear_audit_context()
         return response
 

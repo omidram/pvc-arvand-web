@@ -7,6 +7,7 @@ import {
   settingsApi,
   systemApi,
   type MachineResources,
+  type SpeedSample,
   electrolyzersApi,
   subPlantsApi,
   fullPlantsApi,
@@ -454,13 +455,127 @@ function ResourceMeter({ label, percent, detail }: { label: string; percent: num
   );
 }
 
+type SpeedCause = { code: string; level: "high" | "medium" };
+
+function speedCauses(row: SpeedSample & { network_ms: number }): SpeedCause[] {
+  const causes: SpeedCause[] = [];
+  const ram = row.ram_percent ?? 0;
+  const cpu = row.cpu_percent ?? 0;
+  const disk = row.disk_percent ?? 0;
+  const free = row.disk_free_gb;
+  if (ram >= 92) causes.push({ code: "memory_full", level: "high" });
+  else if (ram >= 80) causes.push({ code: "memory_high", level: "medium" });
+  if (cpu >= 90) causes.push({ code: "cpu", level: "high" });
+  else if (cpu >= 75) causes.push({ code: "cpu", level: "medium" });
+  if (disk >= 93 || (free != null && free < 6)) causes.push({ code: "disk_full", level: "high" });
+  else if (disk >= 85 || (free != null && free < 15)) causes.push({ code: "disk_tight", level: "medium" });
+  if (row.online_users >= 15) causes.push({ code: "users", level: "high" });
+  else if (row.online_users >= 8) causes.push({ code: "users", level: "medium" });
+  if (row.db_ms >= 400) causes.push({ code: "database", level: "high" });
+  else if (row.db_ms >= 120) causes.push({ code: "database", level: "medium" });
+  if (row.network_ms >= 500) causes.push({ code: "network", level: "high" });
+  else if (row.network_ms >= 180) causes.push({ code: "network", level: "medium" });
+  const recent = row.api_slow_ms ?? 0;
+  if (recent >= 2000) causes.push({ code: "app", level: "high" });
+  else if (recent >= 800) causes.push({ code: "app", level: "medium" });
+  return causes;
+}
+
+function formatMs(value: number | null | undefined): string {
+  if (value == null || Number.isNaN(value)) return "—";
+  if (value >= 1000) return `${(value / 1000).toFixed(1)} s`;
+  return `${Math.round(value)} ms`;
+}
+
+function SpeedCard() {
+  const { t } = useI18n();
+  const query = useQuery({
+    queryKey: ["system", "speed"],
+    queryFn: async () => {
+      const started = performance.now();
+      const data = await systemApi.speed();
+      const round = performance.now() - started;
+      return { ...data, round_ms: round, network_ms: Math.max(0, round - (data.server_ms || 0)) };
+    },
+    refetchInterval: 15_000,
+    staleTime: 10_000,
+  });
+  const row = query.data;
+  const causes = row ? speedCauses(row) : [];
+  const level = causes.some((item) => item.level === "high") ? "slow" : causes.length ? "fair" : "fast";
+  const tone = level === "slow" ? "#a10000" : level === "fair" ? "#b45309" : "#0a246a";
+  const causeText: Record<string, string> = {
+    memory_full: t("settings.speedCauseMemoryFull"),
+    memory_high: t("settings.speedCauseMemoryHigh"),
+    cpu: t("settings.speedCauseCpu"),
+    disk_full: t("settings.speedCauseDiskFull"),
+    disk_tight: t("settings.speedCauseDiskTight"),
+    users: t("settings.speedCauseUsers"),
+    database: t("settings.speedCauseDatabase"),
+    network: t("settings.speedCauseNetwork"),
+    app: t("settings.speedCauseApp"),
+  };
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("settings.speedTitle")}</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3 text-[12px] leading-relaxed">
+        <p>{t("settings.speedIntro")}</p>
+        {query.isLoading && !row ? <p className="text-[var(--win-muted)]">{t("settings.speedLoading")}</p> : null}
+        {query.isError && !row ? <p className="text-[#a10000]">{t("settings.speedFail")}</p> : null}
+        {row ? (
+          <>
+            <p className="text-[15px] font-bold" style={{ color: tone }}>
+              {level === "slow" ? t("settings.speedSlow") : level === "fair" ? t("settings.speedFair") : t("settings.speedFast")}
+              <span className="ms-2 text-[12px] font-normal text-[var(--win-text)]">
+                {t("settings.speedRound")}: {formatMs(row.round_ms)}
+              </span>
+            </p>
+            <ul className="grid gap-1 sm:grid-cols-2">
+              <li>
+                {t("settings.speedNetwork")}: <b>{formatMs(row.network_ms)}</b>
+              </li>
+              <li>
+                {t("settings.speedServer")}: <b>{formatMs(row.server_ms)}</b>
+              </li>
+              <li>
+                {t("settings.speedDatabase")}: <b>{formatMs(row.db_ms)}</b>
+                {row.db_gb != null ? ` · ${row.db_gb} GB` : ""}
+              </li>
+              <li>
+                {t("settings.speedUsers")}: <b>{row.online_users}</b>
+              </li>
+              <li>
+                {t("settings.speedRecent")}: <b>{formatMs(row.api_slow_ms)}</b>
+              </li>
+            </ul>
+            {causes.length ? (
+              <ul className="list-disc space-y-1 ps-5">
+                {causes.map((item) => (
+                  <li key={item.code}>{causeText[item.code]}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-[var(--win-muted)]">{t("settings.speedNone")}</p>
+            )}
+          </>
+        ) : null}
+        <Button size="sm" variant="secondary" onClick={() => query.refetch()} disabled={query.isFetching}>
+          {t("settings.speedRefresh")}
+        </Button>
+      </CardContent>
+    </Card>
+  );
+}
+
 function LiveMachineCard() {
   const { t } = useI18n();
   const query = useQuery({
     queryKey: ["system", "resources"],
     queryFn: systemApi.resources,
-    refetchInterval: 4000,
-    staleTime: 3000,
+    refetchInterval: 10_000,
+    staleTime: 8_000,
   });
   const machine = query.data as MachineResources | undefined;
   return (
@@ -571,6 +686,7 @@ function RequirementsTab() {
 
   return (
     <div className="grid gap-3">
+      <SpeedCard />
       <LiveMachineCard />
       <Card>
         <CardHeader>
