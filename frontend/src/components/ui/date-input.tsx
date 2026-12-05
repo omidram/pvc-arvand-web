@@ -26,6 +26,142 @@ function pad(n: number) {
   return String(n).padStart(2, "0");
 }
 
+type Meridiem = "AM" | "PM";
+
+/** 00:45 A.M is midnight. The native time control refuses hour 0 and shows 12:45 A.M instead. */
+function split24(hhmm: string): { hour: string; minute: string; ap: Meridiem } {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(hhmm || "");
+  if (!match) return { hour: "00", minute: "00", ap: "AM" };
+  const hour = Number(match[1]);
+  const minute = match[2];
+  if (hour <= 0) return { hour: "00", minute, ap: "AM" };
+  if (hour < 12) return { hour: pad(hour), minute, ap: "AM" };
+  if (hour === 12) return { hour: "12", minute, ap: "PM" };
+  if (hour <= 23) return { hour: pad(hour - 12), minute, ap: "PM" };
+  return { hour: "00", minute: "00", ap: "AM" };
+}
+
+function clockTo24(hourText: string, minuteText: string, ap: Meridiem): string | null {
+  if (!/^\d{1,2}$/.test(hourText) || !/^\d{1,2}$/.test(minuteText)) return null;
+  let hour = Number(hourText);
+  const minute = Number(minuteText);
+  if (minute > 59 || hour > 23) return null;
+  if (hour >= 13) return `${pad(hour)}:${pad(minute)}`;
+  // 00 is midnight. Do not turn it into 12 when P.M was still selected.
+  if (hour === 0) return `00:${pad(minute)}`;
+  if (hour === 12) hour = ap === "AM" ? 0 : 12;
+  else hour = ap === "PM" ? hour + 12 : hour;
+  return `${pad(hour)}:${pad(minute)}`;
+}
+
+function WallClock({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: string;
+  disabled?: boolean;
+  onChange: (hhmm: string) => void;
+}) {
+  const parsed = split24(value || "00:00");
+  const [hour, setHour] = useState(parsed.hour);
+  const [minute, setMinute] = useState(parsed.minute);
+  const [ap, setAp] = useState<Meridiem>(parsed.ap);
+  const focusRef = useRef<"h" | "m" | null>(null);
+
+  useEffect(() => {
+    if (focusRef.current) return;
+    const next = split24(value || "00:00");
+    setHour(next.hour);
+    setMinute(next.minute);
+    setAp(next.ap);
+  }, [value]);
+
+  function push(hourText: string, minuteText: string, nextAp: Meridiem, rewrite: boolean) {
+    const hhmm = clockTo24(hourText, minuteText, nextAp);
+    if (!hhmm) {
+      if (rewrite) {
+        const back = split24(value || "00:00");
+        setHour(back.hour);
+        setMinute(back.minute);
+        setAp(back.ap);
+      }
+      return;
+    }
+    if (rewrite) {
+      const shown = split24(hhmm);
+      setHour(shown.hour);
+      setMinute(shown.minute);
+      setAp(shown.ap);
+    }
+    if (hhmm !== (value || "00:00")) onChange(hhmm);
+  }
+
+  return (
+    <span className="sd-clock">
+      <input
+        type="text"
+        inputMode="numeric"
+        autoComplete="off"
+        disabled={disabled}
+        aria-label="Hour"
+        className="access-inset-field w-[30px] px-0 text-center tabular-nums"
+        value={hour}
+        onFocus={(e) => {
+          focusRef.current = "h";
+          e.target.select();
+        }}
+        onBlur={() => {
+          focusRef.current = null;
+          push(hour, minute, ap, true);
+        }}
+        onChange={(e) => {
+          const digits = e.target.value.replace(/\D/g, "").slice(0, 2);
+          setHour(digits);
+          if (digits.length === 2 && /^\d{2}$/.test(minute)) push(digits, minute, ap, false);
+        }}
+      />
+      <span aria-hidden>:</span>
+      <input
+        type="text"
+        inputMode="numeric"
+        autoComplete="off"
+        disabled={disabled}
+        aria-label="Minute"
+        className="access-inset-field w-[30px] px-0 text-center tabular-nums"
+        value={minute}
+        onFocus={(e) => {
+          focusRef.current = "m";
+          e.target.select();
+        }}
+        onBlur={() => {
+          focusRef.current = null;
+          push(hour, minute, ap, true);
+        }}
+        onChange={(e) => {
+          const digits = e.target.value.replace(/\D/g, "").slice(0, 2);
+          setMinute(digits);
+          if (digits.length === 2 && /^\d{1,2}$/.test(hour)) push(hour, digits, ap, false);
+        }}
+      />
+      <select
+        disabled={disabled}
+        aria-label="A.M or P.M"
+        className="access-inset-field w-[54px] px-0 text-center"
+        value={ap}
+        onChange={(e) => {
+          const next: Meridiem = e.target.value === "PM" ? "PM" : "AM";
+          setAp(next);
+          push(hour, minute, next, true);
+        }}
+      >
+        <option value="AM">A.M</option>
+        <option value="PM">P.M</option>
+      </select>
+    </span>
+  );
+}
+
 function emitChange(onChange: DateInputProps["onChange"], name: string | undefined, value: string) {
   if (!onChange) return;
   onChange({
@@ -216,14 +352,12 @@ export function DateInput({
         ▾
       </button>
       {type === "datetime-local" ? (
-        <input
-          type="time"
+        <WallClock
           disabled={disabled || !iso}
-          className="access-inset-field w-[104px] min-w-[104px] shrink-0"
-          value={time}
-          onChange={(e) => {
+          value={time || "00:00"}
+          onChange={(hhmm) => {
             const dateIso = parseIsoDateParts(iso) ? iso.slice(0, 10) : "";
-            if (dateIso) commit(dateIso, e.target.value);
+            if (dateIso) commit(dateIso, hhmm);
           }}
         />
       ) : null}

@@ -1125,13 +1125,15 @@ html:not([data-theme="dark"]) .dt-value-filter-foot {
 .sd-entry-error { grid-column: 1 / -1; margin: 0; color: #991b1b; font-size: 0.8rem; font-weight: 800; }
 .sd-entry-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 0.5rem; }
 .shutdown-list-table td.sd-stamp {
-  min-width: 270px;
+  min-width: 340px;
   white-space: nowrap;
 }
 
-.shutdown-list-table td.sd-stamp input[type="time"] {
-  width: 104px;
-  min-width: 104px;
+.sd-clock {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  vertical-align: middle;
 }
 
 .sd-month-mark {
