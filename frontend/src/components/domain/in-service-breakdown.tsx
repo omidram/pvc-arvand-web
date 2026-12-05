@@ -27,9 +27,8 @@ export function InServiceBreakdown() {
   const q = useQuery({
     queryKey: ["element-dashboard", "in-service-breakdown"],
     queryFn: elementDashboardApi.inServiceBreakdown,
-    staleTime: 0,
-    refetchOnMount: "always",
-    refetchInterval: 15_000,
+    staleTime: 45_000,
+    refetchInterval: 60_000,
   });
   const cells = useQuery({
     queryKey: ["element-dashboard", "in-service-cells", pick],

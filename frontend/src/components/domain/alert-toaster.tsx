@@ -21,18 +21,11 @@ export function AlertToaster() {
   const primedRef = useRef(false);
   const timerRef = useRef<number | null>(null);
 
-  useQuery({
-    queryKey: ["monitoring", "summary"],
-    queryFn: monitoringApi.summary,
-    enabled: allowed,
-    refetchInterval: 15_000,
-  });
-
   const alertsQuery = useQuery({
     queryKey: ["monitoring", "alerts", "open-toast"],
     queryFn: () => monitoringApi.listAlerts({ status: "open", limit: 20 }),
     enabled: allowed,
-    refetchInterval: 15_000,
+    refetchInterval: 30_000,
   });
 
   const dismiss = () => {

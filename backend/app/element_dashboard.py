@@ -7,6 +7,7 @@ cell-shop stage of an element (``ElementShopState``) and the end-of-life limits 
 from __future__ import annotations
 
 import functools
+import threading
 import time
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
@@ -20,12 +21,19 @@ from .plant_topology import all_electrolyzers, format_electrolyzer_name, is_vali
 from .relations_sync import is_junk_serial, target_group
 from .warehouse import BUCKETS, _as_date, _grouped, _iso, _life_key, build_board, compact_eq, compact_nr, load_shutdown_windows, rows_of
 
-CACHE_SECONDS = 5  # writes clear this; a short window only covers repeated reads of an unchanged board
+CACHE_SECONDS = 60  # writes call clear_cache(); this only stops the main menu from rebuilding the board on every poll
 _CACHE: dict[Any, tuple[float, Any]] = {}
+_cache_guard = threading.Lock()
+_cache_waiters: dict[Any, threading.Event] = {}
+_cache_generation = 0
+_cache_local = threading.local()
 
 
 def clear_cache() -> None:
-    _CACHE.clear()
+    global _cache_generation
+    with _cache_guard:
+        _cache_generation += 1
+        _CACHE.clear()
     from . import element_flow  # imported late: element_flow builds on this module
 
     element_flow.clear_cache()
@@ -46,18 +54,54 @@ def _freeze(value: Any) -> Any:
 
 
 def _memo(fn):
-    """Short-lived cache for functions of (db, ...). Callers must not modify what they get back."""
+    """Short-lived cache for functions of (db, ...). Callers must not modify what they get back.
+
+    One caller builds the value. The others wait for that result instead of scanning the same tables again.
+    """
 
     @functools.wraps(fn)
     def wrapper(db: Session, *args, **kwargs):
         key = (fn.__name__, id(db.get_bind()), _freeze(args), _freeze(kwargs))
-        hit = _CACHE.get(key)
-        now = time.monotonic()
-        if hit is not None and now - hit[0] < CACHE_SECONDS:
-            return hit[1]
-        value = fn(db, *args, **kwargs)
-        _CACHE[key] = (now, value)
-        return value
+        active = getattr(_cache_local, "keys", None)
+        if active is None:
+            active = set()
+            _cache_local.keys = active
+        if key in active:
+            return fn(db, *args, **kwargs)
+        while True:
+            with _cache_guard:
+                hit = _CACHE.get(key)
+                now = time.monotonic()
+                if hit is not None and now - hit[0] < CACHE_SECONDS:
+                    return hit[1]
+                waiter = _cache_waiters.get(key)
+                if waiter is None:
+                    waiter = threading.Event()
+                    _cache_waiters[key] = waiter
+                    leader = True
+                else:
+                    leader = False
+            if not leader:
+                waiter.wait(180)
+                continue
+            with _cache_guard:
+                seen = _cache_generation
+            active.add(key)
+            try:
+                value = fn(db, *args, **kwargs)
+            except BaseException:
+                active.discard(key)
+                with _cache_guard:
+                    _cache_waiters.pop(key, None)
+                waiter.set()
+                raise
+            active.discard(key)
+            with _cache_guard:
+                if _cache_generation == seen:
+                    _CACHE[key] = (time.monotonic(), value)
+                _cache_waiters.pop(key, None)
+            waiter.set()
+            return value
 
     return wrapper
 
@@ -1913,6 +1957,7 @@ def _unclassified(name: str | None) -> bool:
     return (name or "").strip() in {"", "—", "-", "–", "−"}
 
 
+@_memo
 def in_service_breakdown(db: Session) -> dict[str, Any]:
     """Cells running now, counted per Group Definition and per coating company."""
     running = {str(item["element_nr"]): item for item in build_pipeline(db) if item["state"] == "in_service"}

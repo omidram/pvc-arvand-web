@@ -15,15 +15,36 @@ T = TypeVar("T")
 
 _lock = threading.Lock()
 _box: dict[str, tuple[float, object]] = {}
+_waiters: dict[str, threading.Event] = {}
 
 
 def get_or_compute(key: str, ttl_seconds: float, compute: Callable[[], T]) -> T:
-    now = time.monotonic()
-    with _lock:
-        hit = _box.get(key)
-        if hit is not None and now - hit[0] < ttl_seconds:
-            return hit[1]  # type: ignore[return-value]
-    value = compute()
-    with _lock:
-        _box[key] = (time.monotonic(), value)
-    return value
+    """Return a cached value, or let one caller compute it while the others wait."""
+    while True:
+        with _lock:
+            now = time.monotonic()
+            hit = _box.get(key)
+            if hit is not None and now - hit[0] < ttl_seconds:
+                return hit[1]  # type: ignore[return-value]
+            waiter = _waiters.get(key)
+            if waiter is None:
+                waiter = threading.Event()
+                _waiters[key] = waiter
+                leader = True
+            else:
+                leader = False
+        if not leader:
+            waiter.wait(180)
+            continue
+        try:
+            value = compute()
+        except BaseException:
+            with _lock:
+                _waiters.pop(key, None)
+            waiter.set()
+            raise
+        with _lock:
+            _box[key] = (time.monotonic(), value)
+            _waiters.pop(key, None)
+        waiter.set()
+        return value

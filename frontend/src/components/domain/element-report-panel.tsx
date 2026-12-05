@@ -69,8 +69,8 @@ export function ElementReportPanel({ compact = false }: { compact?: boolean }) {
     queryKey: ["element-dashboard", "overview"],
     queryFn: () => elementDashboardApi.overview(false),
     enabled: allowed,
-    staleTime: 0,
-    refetchInterval: 15_000,
+    staleTime: 45_000,
+    refetchInterval: 60_000,
   });
   if (!allowed) return null;
 

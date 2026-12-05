@@ -546,7 +546,7 @@ def voltage_live_stats(db: Session) -> dict[str, Any]:
     """Live plant kA / kWh and same-day cell gauges for the main dashboard."""
     from .read_cache import get_or_compute
 
-    return get_or_compute("voltage-live", 12, lambda: _voltage_live_stats(db))
+    return get_or_compute("voltage-live", 45, lambda: _voltage_live_stats(db))
 
 
 def _voltage_live_stats(db: Session) -> dict[str, Any]:
