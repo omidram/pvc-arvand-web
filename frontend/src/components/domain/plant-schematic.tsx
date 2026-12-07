@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { MonitoringCellStatus, MonitoringElectrolyzerBlock } from "@/lib/types";
 import { arrangementBoardApi, monitoringApi, type CellHealthRow } from "@/lib/endpoints";
-import { RACKS, TRAIN_LETTERS, electrolyzerName, isBluestarElectrolyzer, trainOf, type TrainId } from "@/lib/plant-topology";
+import { RACKS, TRAIN_LETTERS, electrolyzerName, isBluestarElectrolyzer, racksFor, trainOf, type TrainId } from "@/lib/plant-topology";
 import { BluestarStack } from "@/components/domain/bluestar-stack";
 import { useI18n } from "@/lib/i18n/context";
 import { formatNumber } from "@/lib/utils";
@@ -142,10 +142,10 @@ function cellMap(block?: MonitoringElectrolyzerBlock): Map<number, MonitoringCel
   return map;
 }
 
-function RackMeter({ cells, focus }: { cells: Map<number, MonitoringCellStatus>; focus: Focus }) {
+function RackMeter({ name, cells, focus }: { name?: string; cells: Map<number, MonitoringCellStatus>; focus: Focus }) {
   return (
     <div className="psm-meters">
-      {RACKS.map((rack) => (
+      {racksFor(name).map((rack) => (
         <div key={rack.id} className="psm-meter" title={`Rack ${rack.id}`}>
           {Array.from({ length: rack.end - rack.start + 1 }, (_, index) => {
             const cell = cells.get(rack.start + index);
@@ -212,7 +212,7 @@ function Faceplate({
         {isBluestarElectrolyzer(name) ? <span className="psm-bluestar-mark">Bluestar</span> : null}
         <span className={`psm-lamp is-${health}`} />
       </div>
-      <RackMeter cells={cellMap(block)} focus={focus} />
+      <RackMeter name={name} cells={cellMap(block)} focus={focus} />
       <div className="psm-face-body">
         <span className="psm-gauge-wrap" tabIndex={0}>
           <StatusGauge

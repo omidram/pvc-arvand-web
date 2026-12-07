@@ -758,7 +758,7 @@ def _iso(value):
 
 def _element_brief(row: models.Element, windows=None) -> dict:
     pos = alerts_engine._norm_pos(row.position)
-    rack = rack_of(pos)
+    rack = rack_of(pos, row.electrolyzer)
     return {
         "id": row.id,
         "element_nr": row.element_nr,
@@ -808,7 +808,7 @@ def cell_properties(
         reverse=True,
     )
     current = next((row for row in matched if row.disassembly_date is None), None)
-    rack = rack_of(pos)
+    rack = rack_of(pos, el)
     return {
         "electrolyzer": el,
         "position": pos,

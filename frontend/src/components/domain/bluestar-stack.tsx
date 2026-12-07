@@ -1,6 +1,6 @@
 "use client";
 
-import { RACKS } from "@/lib/plant-topology";
+import { BLUESTAR_ROW_SPLIT } from "@/lib/plant-topology";
 import { useI18n } from "@/lib/i18n/context";
 
 export type BluestarGap = {
@@ -50,19 +50,12 @@ export function BluestarStack({
   const active = ordered.filter(
     (cell) => cell.occupied || Boolean((cell.elementNr || "").trim()) || (mode === "voltage" && cell.voltage != null),
   );
-  const firstPos = active[0]?.position;
-  const lastPos = active[active.length - 1]?.position;
-  const nextActive = new Map<number, number>();
-  for (let index = 0; index < active.length - 1; index += 1) {
-    nextActive.set(active[index].position, active[index + 1].position);
-  }
-  const racks = RACKS.map((rack) => ({
-    ...rack,
-    cells: active.filter((cell) => cell.position >= rack.start && cell.position <= rack.end),
-  })).filter((rack) => rack.cells.length > 0);
-  const shown = new Set(racks.flatMap((rack) => rack.cells.map((cell) => cell.position)));
-  const rest = active.filter((cell) => !shown.has(cell.position));
-  const groups = rest.length ? [...racks, { id: "x", start: 0, end: 0, cells: rest }] : racks;
+  const row1 = active.filter((cell) => cell.position <= BLUESTAR_ROW_SPLIT);
+  const row2 = active.filter((cell) => cell.position > BLUESTAR_ROW_SPLIT);
+  const groups = [
+    { id: "1", start: 1, end: BLUESTAR_ROW_SPLIT, cells: row1 },
+    { id: "2", start: BLUESTAR_ROW_SPLIT + 1, end: row2[row2.length - 1]?.position ?? BLUESTAR_ROW_SPLIT + 1, cells: row2 },
+  ].filter((rack) => rack.cells.length > 0);
   const voltage = mode === "voltage";
 
   return (
@@ -81,8 +74,10 @@ export function BluestarStack({
               : `${t(rack.id === "1" ? "monitoring.rack1" : "monitoring.rack2")} · ${rack.start}–${rack.end}`}
           </header>
           <div className="bs-chain">
-            {rack.cells.map((cell) => {
-              const right = nextActive.get(cell.position);
+            {rack.cells.map((cell, index) => {
+              const right = rack.cells[index + 1]?.position;
+              const firstPos = rack.cells[0]?.position;
+              const lastPos = rack.cells[rack.cells.length - 1]?.position;
               const gap = right == null ? undefined : gaps.find((item) => item.leftPosition === cell.position && item.rightPosition === right);
               const membraneType = gap?.membraneType || null;
               const membraneNr = gap?.membraneNr || null;

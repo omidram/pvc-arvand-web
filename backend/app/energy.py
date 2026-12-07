@@ -24,7 +24,7 @@ LIVE_LAG_DAYS = 1
 from sqlalchemy.orm import Session
 
 from . import models
-from .plant_topology import RACKS, all_electrolyzers, format_electrolyzer_name, norm_pos, rack_of, train_of
+from .plant_topology import all_electrolyzers, format_electrolyzer_name, norm_pos, rack_of, racks_for, train_of
 
 _TIME_RE = re.compile(r"^(\d{1,2}):(\d{2})$")
 
@@ -514,11 +514,11 @@ def attach_to_snapshot(db: Session, blocks: list[dict[str, Any]], *, service_day
             block["reading_time"] = live.get("time")
         power = (total_v * current) if total_v and current else None
         racks = []
-        for rack in RACKS:
+        for rack in racks_for(el):
             rack_cells = [
                 cell
                 for cell in live_cells
-                if rack_of(cell.get("position")) and rack_of(cell.get("position")).get("id") == rack["id"]
+                if (rack_of(cell.get("position"), el) or {}).get("id") == rack["id"]
             ]
             rack_v = sum(float(cell["voltage"]) for cell in rack_cells if cell.get("voltage") is not None)
             rack_kw = (rack_v * current) if current and rack_v else None

@@ -9,12 +9,8 @@ import { ErrorState, LoadingState } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n/context";
 import { cn, formatDate, formatNumber } from "@/lib/utils";
+import { isBluestarElectrolyzer, racksFor } from "@/lib/plant-topology";
 import { Chips, DashKpi, ExportButton, StageBadge } from "./element-dashboard-ui";
-
-const RACKS = [
-  { id: 1, start: 1, end: 84 },
-  { id: 2, start: 85, end: 168 },
-];
 
 function statusKey(slot: CellSlot | undefined): "empty" | CellStatus {
   return slot ? slot.status : "empty";
@@ -192,8 +188,8 @@ export function ElementCellsTab({ initialTrain }: { initialTrain?: string }) {
               <span className="cl-key is-stale">{t("elDash.cells.status.stale")}</span>
               <span className="cl-key is-empty">{t("elDash.cells.status.empty")}</span>
             </div>
-            {RACKS.map((rack) => (
-              <div key={rack.id} className="cl-rack">
+            {racksFor(activeEl).map((rack) => (
+              <div key={rack.id} className={cn("cl-rack", isBluestarElectrolyzer(activeEl) && "is-split")}>
                 <div className="cl-rack-title">
                   {t("elDash.cells.rack", { n: rack.id })} · {rack.start}–{rack.end}
                 </div>

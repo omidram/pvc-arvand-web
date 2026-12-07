@@ -178,7 +178,7 @@ def arrangement_board(
 def _bipolar_gaps(db: Session, electrolyzer: str, cells: list[dict]) -> list[dict]:
     """One membrane for each gap between two installed pieces. Not owned by either piece."""
     from ..assembly_integrity import electrolyzer_aliases
-    from ..plant_topology import is_bluestar_name
+    from ..plant_topology import is_bluestar_name, same_bluestar_row
 
     if not is_bluestar_name(electrolyzer):
         return []
@@ -193,6 +193,8 @@ def _bipolar_gaps(db: Session, electrolyzer: str, cells: list[dict]) -> list[dic
     gaps = []
     positions = [cell["position"] for cell in active]
     for left, right in zip(positions, positions[1:]):
+        if not same_bluestar_row(left, right):
+            continue
         row = stored.get((left, right))
         legacy = by_pos.get(left) or {}
         gaps.append(
@@ -393,11 +395,13 @@ class GapIn(BaseModel):
 def save_bipolar_gap(body: GapIn, db: Session = Depends(get_db)):
     """Store the membrane that sits between two pieces. It belongs to the gap, not to one piece."""
     from ..assembly_integrity import electrolyzer_aliases, elements_on_electrolyzer
-    from ..plant_topology import format_electrolyzer_name, is_bluestar_name
+    from ..plant_topology import format_electrolyzer_name, is_bluestar_name, same_bluestar_row
 
     name = format_electrolyzer_name(body.electrolyzer) or body.electrolyzer.strip().upper()
     if not is_bluestar_name(name):
         raise HTTPException(status_code=400, detail="Only L2 and M2 keep a membrane between two pieces")
+    if not same_bluestar_row(body.left_position, body.right_position):
+        raise HTTPException(status_code=400, detail="A membrane stays inside one row. Cell 83 and cell 84 are different rows.")
     names = {item.upper() for item in electrolyzer_aliases(name)} or {name}
     row = (
         db.query(models.BipolarGap)

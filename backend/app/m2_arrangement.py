@@ -1,4 +1,4 @@
-"""First installation sheet for the Chinese electrolyzer M2, dated 1405/09/09.
+"""First installation sheet for the Chinese electrolyzers M2 and L2, dated 1405/09/09.
 
 On these electrolyzers each position has one element number. There is no separate
 anode or cathode number. A bare B-number on the sheet means the 848 family.
@@ -14,8 +14,11 @@ from . import models
 from .plant_import import jalali_to_gregorian
 
 ELECTROLYZER = "M2"
+ELECTROLYZERS = ("M2", "L2")
 SHEET_DAY = jalali_to_gregorian(1405, 9, 9)
-MARKER = "ACM-M2-14050909"
+# Row 1 is positions 1–83. Row 2 starts at 84 and runs through the spare positions.
+ROW_SPLIT = 83
+ROW2_END = 168
 
 # Position -> element number, read from the handwritten M2 sheet.
 _RAW: dict[int, str] = {
@@ -206,30 +209,68 @@ def _position(number: int) -> str:
     return f"{number:03d}"
 
 
-def _ensure_blocks(db: Session) -> None:
-    existing = (
-        db.query(models.ElectrolyzerArrangement)
-        .filter(models.ElectrolyzerArrangement.name == ELECTROLYZER)
-        .all()
-    )
-    if existing:
+def _pos(value) -> int | None:
+    try:
+        return int(float(str(value).strip()))
+    except (TypeError, ValueError):
+        return None
+
+
+def _align_blocks(db: Session, electrolyzer: str) -> None:
+    """Two rows: 1–83 and 84 through the last spare position.
+
+    An older M2 definition used 1–84 and 85–168. Cell 84 belongs to the second row.
+    """
+    aliases = {electrolyzer, f"2{electrolyzer[0]}"}
+    rows = [
+        row
+        for row in db.query(models.ElectrolyzerArrangement).all()
+        if (row.name or "").strip().upper() in aliases
+    ]
+    if not rows:
+        db.add(models.ElectrolyzerArrangement(name=electrolyzer, block="1", start_position="1", end_position=str(ROW_SPLIT)))
+        db.add(
+            models.ElectrolyzerArrangement(
+                name=electrolyzer, block="2", start_position=str(ROW_SPLIT + 1), end_position=str(ROW2_END)
+            )
+        )
         return
-    db.add(models.ElectrolyzerArrangement(name=ELECTROLYZER, block="1", start_position="1", end_position="84"))
-    db.add(models.ElectrolyzerArrangement(name=ELECTROLYZER, block="2", start_position="85", end_position="168"))
+    if len(rows) == 1:
+        row = rows[0]
+        start = _pos(row.start_position)
+        end = _pos(row.end_position)
+        if start == 1 and end is not None and end > ROW_SPLIT:
+            row.end_position = str(ROW_SPLIT)
+            db.add(
+                models.ElectrolyzerArrangement(
+                    name=electrolyzer,
+                    block="2",
+                    start_position=str(ROW_SPLIT + 1),
+                    end_position=str(max(end, ROW2_END)),
+                )
+            )
+        return
+    for row in rows:
+        start = _pos(row.start_position)
+        end = _pos(row.end_position)
+        if start == 1 and end == 84:
+            row.end_position = str(ROW_SPLIT)
+        elif start == 85:
+            row.start_position = str(ROW_SPLIT + 1)
 
 
-def install_m2_sheet(db: Session, *, day: date | None = None) -> int:
-    """Insert the M2 sheet where that position is still empty. Returns how many rows were added.
+def install_sheet(db: Session, electrolyzer: str, *, day: date | None = None) -> int:
+    """Insert the handwritten sheet where that position is still empty.
 
     An open element already sitting on the position is left alone. A number that is
-    already in service somewhere else is not copied onto M2.
+    already in service somewhere else is not copied onto this electrolyzer.
     """
     from .assembly_integrity import elements_on_electrolyzer, is_open
     from .warehouse import compact_nr
 
-    _ensure_blocks(db)
+    _align_blocks(db, electrolyzer)
     occupied: set[int] = set()
-    for el in elements_on_electrolyzer(db, ELECTROLYZER):
+    for el in elements_on_electrolyzer(db, electrolyzer):
         if not is_open(el) or not el.position:
             continue
         try:
@@ -252,13 +293,24 @@ def install_m2_sheet(db: Session, *, day: date | None = None) -> int:
         db.add(
             models.Element(
                 element_nr=number[:50],
-                electrolyzer=ELECTROLYZER,
+                electrolyzer=electrolyzer,
                 position=_position(pos),
                 assembly_date=stamp,
                 commissioning_date=stamp,
-                remarks=MARKER,
+                remarks=f"ACM-{electrolyzer}-14050909",
             )
         )
         live.add(compact_nr(number))
         added += 1
     return added
+
+
+def install_m2_sheet(db: Session, *, day: date | None = None) -> int:
+    """Install the same sheet on M2 and on L2. Returns how many cells were added."""
+    added = 0
+    for name in ELECTROLYZERS:
+        added += install_sheet(db, name, day=day)
+    return added
+
+
+install_bluestar_sheets = install_m2_sheet

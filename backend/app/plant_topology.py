@@ -16,6 +16,9 @@ RACKS = (
     {"id": "2", "start": 85, "end": 168},
 )
 
+# L2 and M2 are two physical rows. Row 1 is 1–83. Row 2 starts at 84.
+BLUESTAR_ROW_SPLIT = 83
+
 
 def is_valid_electrolyzer_name(name: str | None) -> bool:
     raw = (name or "").strip().upper()
@@ -56,12 +59,29 @@ def letter_of(electrolyzer: str) -> str | None:
     return None
 
 
-def rack_of(position) -> dict | None:
+def racks_for(electrolyzer: str | None = None):
+    """Denora racks stay 1–84 and 85–168. L2/M2 rows are 1–83 and 84 onward."""
+    if is_bluestar_name(electrolyzer):
+        return (
+            {"id": "1", "start": 1, "end": BLUESTAR_ROW_SPLIT},
+            {"id": "2", "start": BLUESTAR_ROW_SPLIT + 1, "end": RACKS[1]["end"]},
+        )
+    return RACKS
+
+
+def same_bluestar_row(left: int, right: int) -> bool:
+    """No membrane crosses from cell 83 into cell 84. Those are different rows."""
+    return (left <= BLUESTAR_ROW_SPLIT and right <= BLUESTAR_ROW_SPLIT) or (
+        left > BLUESTAR_ROW_SPLIT and right > BLUESTAR_ROW_SPLIT
+    )
+
+
+def rack_of(position, electrolyzer: str | None = None) -> dict | None:
     try:
         number = int(norm_pos(position))
     except ValueError:
         return None
-    for rack in RACKS:
+    for rack in racks_for(electrolyzer):
         if rack["start"] <= number <= rack["end"]:
             return rack
     return None

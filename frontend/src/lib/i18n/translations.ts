@@ -1288,7 +1288,7 @@ const en = {
     clickCell: "Click a cell position to view or edit it.",
     bluestarTitle: "Bluestar China",
     bluestarNote:
-      "L2 and M2 are not built from an anode, a membrane and a cathode. Each middle piece is one plate with an anode face and a cathode face. The first piece is anode only and the last active piece is cathode only. The membrane sits in the gap and belongs to both neighbouring pieces.",
+      "L2 and M2 are not built from an anode, a membrane and a cathode. Each middle piece is one plate with an anode face and a cathode face. Each electrolyzer has two rows: positions 1–83, then 84 through the last active cell. The first piece of a row is anode only and the last active piece of that row is cathode only. The membrane sits in the gap inside that row and belongs to both neighbouring pieces.",
     bluestarPieceHint: "This is a bipolar piece, not a three-part element. Its membrane is not stored here. Open the membrane between this piece and the next one.",
     gapTitle: "Membrane between {left} and {right}",
     gapHelp: "This membrane is shared by the piece before it and the piece after it. Saving it here does not attach it to only one piece.",
@@ -4522,7 +4522,7 @@ const fa: DeepPartialStrings<typeof en> = {
     clickCell: "برای مشاهده یا ویرایش روی یک موقعیت کلیک کنید.",
     bluestarTitle: "بلو استار چین",
     bluestarNote:
-      "L2 و M2 از سه قطعهٔ جدا آند و ممبران و کاتد ساخته نشده‌اند. قطعه‌های وسط یک صفحه‌اند با روی آند و روی کاتد. قطعهٔ اول فقط آند است و آخرین قطعهٔ فعال فقط کاتد. ممبران در فاصلهٔ بین دو قطعه است و به هر دو تعلق دارد.",
+      "L2 و M2 از سه قطعهٔ جدا آند و ممبران و کاتد ساخته نشده‌اند. قطعه‌های وسط یک صفحه‌اند با روی آند و روی کاتد. هر الکترولایزر دو ردیف دارد: شماره ۱ تا ۸۳، و از ۸۴ تا آخرین سلول فعال. قطعهٔ اول هر ردیف فقط آند است و آخرین قطعهٔ فعال همان ردیف فقط کاتد. ممبران در فاصلهٔ داخل همان ردیف است و به هر دو قطعهٔ همسایه تعلق دارد.",
     bluestarPieceHint: "این یک قطعهٔ دوقطبی است، نه المانی از سه جزء. ممبرانش اینجا ذخیره نمی‌شود. ممبران بین این قطعه و قطعهٔ بعد را باز کنید.",
     gapTitle: "ممبران بین {left} و {right}",
     gapHelp: "این ممبران مال قطعهٔ قبلی و قطعهٔ بعدی است. با ذخیره شدن، فقط به یکی از دو قطعه وصل نمی‌شود.",

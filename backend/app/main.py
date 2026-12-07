@@ -853,7 +853,7 @@ def _start_schedulers() -> None:
         if db.new or db.dirty or db.deleted:
             db.commit()
             if added:
-                logging.getLogger("uvicorn.error").info("Installed %s cells from the M2 sheet", added)
+                logging.getLogger("uvicorn.error").info("Installed %s cells from the L2/M2 sheet", added)
     except Exception:
         db.rollback()
         logging.getLogger("uvicorn.error").exception("M2 sheet install failed")

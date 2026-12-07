@@ -7,6 +7,19 @@ export const RACKS = [
   { id: "2" as const, start: 85, end: 168 },
 ];
 
+/** L2 and M2: row 1 is 1–83, row 2 starts at 84. */
+export const BLUESTAR_ROW_SPLIT = 83;
+
+export function racksFor(name?: string | null) {
+  if (isBluestarElectrolyzer(name)) {
+    return [
+      { id: "1" as const, start: 1, end: BLUESTAR_ROW_SPLIT },
+      { id: "2" as const, start: BLUESTAR_ROW_SPLIT + 1, end: RACKS[1].end },
+    ];
+  }
+  return RACKS;
+}
+
 export type TrainId = "1" | "2";
 
 const LETTER_SET = new Set<string>(TRAIN_LETTERS);
