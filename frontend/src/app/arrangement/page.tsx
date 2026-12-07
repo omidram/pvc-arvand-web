@@ -17,7 +17,7 @@ import { useI18n } from "@/lib/i18n/context";
 import { useAuth } from "@/lib/auth/context";
 import { appConfirm } from "@/lib/dialog";
 import { formatDate } from "@/lib/utils";
-import { isBluestarElectrolyzer } from "@/lib/plant-topology";
+import { DENORA_OPTIONAL_POSITIONS, denoraGridPlace, isBluestarElectrolyzer } from "@/lib/plant-topology";
 import { BluestarStack } from "@/components/domain/bluestar-stack";
 
 export default function ArrangementBoardPage() {
@@ -189,12 +189,17 @@ export default function ArrangementBoardPage() {
                 }}
               />
             ) : (
-            <div className="cl-grid">
-              {ordered.map((cell) => (
+            <div className={`cl-grid${order === "position" && orderDir === "asc" ? " cl-grid-racks" : ""}`}>
+              {order === "position" && orderDir === "asc" ? <div className="cl-rack-break" /> : null}
+              {ordered.map((cell) => {
+                if (!cell.occupied && DENORA_OPTIONAL_POSITIONS.has(cell.position)) return null;
+                const place = order === "position" && orderDir === "asc" ? denoraGridPlace(cell.position) : null;
+                return (
                 <button
                   key={cell.position}
                   type="button"
                   onClick={() => setSelectedPos(cell.position)}
+                  style={place ? { gridColumn: place.column, gridRow: place.row } : undefined}
                   className={`min-h-[54px] border px-1 py-0.5 text-center text-[10px] leading-tight ${
                     selectedPos === cell.position
                       ? "border-[var(--win-navy)] bg-[var(--win-navy)] text-white"
@@ -211,7 +216,8 @@ export default function ArrangementBoardPage() {
                   <div className="font-bold">{cell.position}</div>
                   <div className="truncate">{cell.occupied ? cell.element_nr || "•" : "—"}</div>
                 </button>
-              ))}
+                );
+              })}
             </div>
             )}
           </div>

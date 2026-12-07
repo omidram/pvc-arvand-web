@@ -10,6 +10,18 @@ export const RACKS = [
 /** L2 and M2: row 1 is 1–83, row 2 starts at 84. */
 export const BLUESTAR_ROW_SPLIT = 83;
 
+/** Spare Denora slots. Hidden on the arrangement map until a cell is installed there. */
+export const DENORA_OPTIONAL_POSITIONS = new Set([83, 84, 166, 167, 168]);
+
+/** 12 cells per row. Row 73–84 ends rack 1; row 85 starts rack 2, one grid row later. */
+export function denoraGridPlace(position: number): { column: number; row: number } {
+  const band = Math.floor((position - 1) / 12);
+  return {
+    column: ((position - 1) % 12) + 1,
+    row: position <= 84 ? band + 1 : band + 2,
+  };
+}
+
 export function racksFor(name?: string | null) {
   if (isBluestarElectrolyzer(name)) {
     return [

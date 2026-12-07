@@ -267,20 +267,6 @@ export function FieldListsTab() {
           >
             {t("fieldLists.merge")} ({picked.length})
           </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="text-red-700"
-            disabled={purgeMutation.isPending}
-            onClick={async () => {
-              const label = t(fieldKey(field, table));
-              if (await appConfirm(t("fieldLists.confirmDeleteList", { field: label }))) purgeMutation.mutate([]);
-            }}
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            {t("fieldLists.deleteList")}
-          </Button>
           {picked.length < 2 ? <span className="text-sm text-[var(--win-text-dim)]">{t("fieldLists.mergeNeed")}</span> : null}
         </div>
       ) : null}

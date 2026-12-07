@@ -6964,6 +6964,14 @@ html[data-theme="dark"] .er-cells-chip.is-danger { background: #7f1d1d; border-c
   background: #f0fdfa;
 }
 .cl-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 0.25rem; }
+.cl-grid.cl-grid-racks { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+.cl-rack-break {
+  grid-column: 1 / -1;
+  grid-row: 8;
+  height: 12px;
+  align-self: center;
+  border-top: 2px solid #7f93ad;
+}
 @media (max-width: 760px) { .cl-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
 .cl-tile {
   position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
