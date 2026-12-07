@@ -251,6 +251,10 @@ export function summaryColumns(t: T, withFlow: boolean): Column<WfSummary>[] {
             : r.flow === "workorder"
               ? [r.element_nr, r.anode_nr, r.cathode_nr].filter(Boolean).join(" · ") || "—"
               : t("wf.piecesShort", { a: r.anode_count, k: r.cathode_count }),
+      filterText: (r) =>
+        [r.element_nr, r.anode_nr, r.cathode_nr, r.reason, r.problem, r.anode_count, r.cathode_count]
+          .filter((part) => part != null && String(part).trim() !== "")
+          .join(" "),
     },
     { key: "company_name", header: t("wf.col.company"), render: (r) => r.company_name || "—" },
     { key: "indent_no", header: t("wf.col.indent"), render: (r) => r.indent_no || "—" },

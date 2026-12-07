@@ -26,6 +26,7 @@ import { useAuth } from "@/lib/auth/context";
 import { assemblyPositionError, normalizeCellPosition } from "@/lib/assembly-rules";
 import { useFieldOptions, withCombos } from "@/lib/use-field-options";
 import { ELEMENT_REQUIRED, requiredError, withRequired } from "@/lib/required-fields";
+import { useElectrolyzerNames } from "@/components/ui/electrolyzer-combo";
 
 function withAssemblyPayload(values: Record<string, unknown>) {
   const payload: Record<string, unknown> = { ...values, position: normalizeCellPosition(values.position) };
@@ -118,7 +119,7 @@ export function AssemblyDataForm() {
   const membranes = useQuery({ queryKey: ["relations", "membrane-numbers"], queryFn: () => relationsApi.lookup("membrane-numbers") });
   const membraneTypes = useQuery({ queryKey: ["relations", "membrane-types"], queryFn: () => relationsApi.lookup("membrane-types") });
   const groups = useQuery({ queryKey: ["relations", "groups"], queryFn: () => relationsApi.lookup("groups") });
-  const electrolyzers = useQuery({ queryKey: ["relations", "electrolyzers"], queryFn: () => relationsApi.lookup("electrolyzers") });
+  const electrolyzerNames = useElectrolyzerNames();
 
   const generations = useQuery({ queryKey: ["relations", "generations"], queryFn: () => relationsApi.lookup("generations") });
   const decommissionReasons = useQuery({
@@ -145,10 +146,10 @@ export function AssemblyDataForm() {
     {
       name: "electrolyzer",
       label: t("fields.electrolyzer"),
-      type: "combo",
-      options: (electrolyzers.data || []).map((value) => ({ label: value, value })),
+      type: "select",
+      options: electrolyzerNames.map((value) => ({ label: value, value })),
     },
-    { name: "position", label: t("fields.position"), type: "position", placeholder: t("elements.positionPlaceholder") },
+    { name: "position", label: t("fields.position"), placeholder: "001" },
     {
       name: "group_nr",
       label: t("fields.groupNr"),
@@ -315,8 +316,6 @@ export function AssemblyDataForm() {
             "anode_nr",
             "cathode_nr",
             "membrane_nr",
-            "electrolyzer",
-            "position",
             "membrane_type",
             "group_nr",
           ];

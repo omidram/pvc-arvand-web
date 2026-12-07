@@ -259,11 +259,12 @@ def _align_blocks(db: Session, electrolyzer: str) -> None:
             row.start_position = str(ROW_SPLIT + 1)
 
 
-def install_sheet(db: Session, electrolyzer: str, *, day: date | None = None) -> int:
+def install_sheet(db: Session, electrolyzer: str, *, day: date | None = None, place_even_if_live: bool = False) -> int:
     """Insert the handwritten sheet where that position is still empty.
 
-    An open element already sitting on the position is left alone. A number that is
-    already in service somewhere else is not copied onto this electrolyzer.
+    An open element already sitting on the position is left alone. The same number
+    is not added twice on this electrolyzer. L2 still receives the sheet when those
+    numbers are already in service on M2: both electrolyzers use this list.
     """
     from .assembly_integrity import elements_on_electrolyzer, is_open
     from .warehouse import compact_nr
@@ -280,7 +281,12 @@ def install_sheet(db: Session, electrolyzer: str, *, day: date | None = None) ->
     pending = [(pos, number) for pos, number in sheet_rows() if pos not in occupied]
     if not pending:
         return 0
-    live = {
+    here = {
+        compact_nr(el.element_nr)
+        for el in elements_on_electrolyzer(db, electrolyzer)
+        if is_open(el) and compact_nr(el.element_nr)
+    }
+    live = here if place_even_if_live else {
         compact_nr(el.element_nr)
         for el in db.query(models.Element).all()
         if is_open(el) and compact_nr(el.element_nr)
@@ -288,7 +294,7 @@ def install_sheet(db: Session, electrolyzer: str, *, day: date | None = None) ->
     stamp = day or SHEET_DAY
     added = 0
     for pos, number in pending:
-        if compact_nr(number) in live:
+        if compact_nr(number) in live or compact_nr(number) in here:
             continue
         db.add(
             models.Element(
@@ -309,7 +315,7 @@ def install_m2_sheet(db: Session, *, day: date | None = None) -> int:
     """Install the same sheet on M2 and on L2. Returns how many cells were added."""
     added = 0
     for name in ELECTROLYZERS:
-        added += install_sheet(db, name, day=day)
+        added += install_sheet(db, name, day=day, place_even_if_live=(name == "L2"))
     return added
 
 
