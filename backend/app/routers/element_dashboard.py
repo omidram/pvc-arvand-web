@@ -139,7 +139,7 @@ def _require_role(db: Session, user: models.User, *groups: str) -> None:
 @router.post("/shop/move")
 def move_shop(body: ShopMove, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
     if body.stage in ("awaiting_assembly", "assembling", "awaiting_qc", "ready"):
-        _require_role(db, user, "cellshop")
+        _require_role(db, user, "cellshop", "c90")
     elif body.stage == "awaiting_disassembly":
         _require_role(db, user, "operation")
     elif body.stage == "clear":
@@ -238,10 +238,8 @@ def advance_shop(body: ShopAdvance, db: Session = Depends(get_db), user: models.
     svc.clear_cache()
     key = compact_nr(body.element_nr.strip())
     current = next((i for i in svc.build_pipeline(db) if i["key"] == key), None)
-    if current is not None and current["state"] == "awaiting_disassembly":
-        _require_role(db, user, "c90")
-    elif current is not None:
-        _require_role(db, user, "cellshop")
+    if current is not None:
+        _require_role(db, user, "c90", "cellshop")
     try:
         result = svc.advance_stage(db, body.element_nr.strip(), (body.note or "").strip() or None, user.full_name or user.username, body.date)
     except ValueError as exc:
@@ -293,7 +291,7 @@ def relocate_shop(body: ShopRelocate, db: Session = Depends(get_db), user: model
     """
     from .workflow import close_cell_requests
 
-    _require_role(db, user, "operation", "cellshop")
+    _require_role(db, user, "operation", "cellshop", "c90")
     result = relocate_element(db, body, user)
     close_cell_requests(db, result["element_nr"], "relocated", user, body.note, cell=f"{result['electrolyzer']}-{result['position']}")
     db.commit()

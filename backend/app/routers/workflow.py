@@ -85,6 +85,8 @@ GROUP_KEYS = {
 }
 VIEW_KEYS = ("storage", "anodes", "cathodes", "wf_c90", "wf_procurement", "wf_warehouse", "wf_inspection")
 CELL_VIEW_KEYS = ("elements", "wf_operation", "wf_cellshop", "wf_c90", "wf_planner")
+# C-90 and the cell shop approve the same steps. The waiting row lists both, so it sits in both cartables.
+SHOP_APPROVERS = ("c90", "cellshop")
 
 # Coating hand-off (chart): C-90 selects the piece and the system makes the code, then
 # procurement plans the send, warehouse issues the indent, procurement ships and later
@@ -95,36 +97,36 @@ COATING_STAGES: dict[str, list[str]] = {
     "await_dispatch": ["procurement"],
     "await_return": ["procurement"],
     "await_inspection": ["inspection"],
-    "await_approval": ["c90"],
+    "await_approval": list(SHOP_APPROVERS),
 }
 # Purchase hand-off: process (technical services) opens the request, warehouse issues the indent,
-# procurement uploads the purchase documents, process confirms, then inspection confirms (two separate steps), C-90 registers the pieces.
+# procurement uploads the purchase documents, process confirms, then inspection confirms (two separate steps), C-90 or the cell shop registers the pieces.
 PURCHASE_STAGES: dict[str, list[str]] = {
     "await_indent": ["warehouse"],
     "await_order": ["procurement"],
     "await_confirm": ["process"],
     "await_confirm_insp": ["inspection"],
-    "await_registration": ["c90"],
+    "await_registration": list(SHOP_APPROVERS),
 }
 CELL_STAGES: dict[str, list[str]] = {
     "await_shutdown": ["operation"],
-    "await_shop": ["cellshop"],
-    "in_shop": ["cellshop"],
-    "await_disassembly": ["c90"],
-    "await_reinstall": ["c90"],
-    "await_numbering": ["c90"],
+    "await_shop": list(SHOP_APPROVERS),
+    "in_shop": list(SHOP_APPROVERS),
+    "await_disassembly": list(SHOP_APPROVERS),
+    "await_reinstall": list(SHOP_APPROVERS),
+    "await_numbering": list(SHOP_APPROVERS),
 }
 INSPECTION_STAGES: dict[str, list[str]] = {
-    "await_request": ["c90"],
+    "await_request": list(SHOP_APPROVERS),
     "await_inspection": ["inspection", "process"],
 }
 ASSEMBLE_STAGES: dict[str, list[str]] = {
-    "await_assembly": ["c90"],
-    "await_air": ["c90"],
+    "await_assembly": list(SHOP_APPROVERS),
+    "await_air": list(SHOP_APPROVERS),
     "await_insp_sign": ["inspection"],
     "await_proc_sign": ["process"],
-    "await_position": ["c90"],
-    "await_disassembly": ["c90"],  # a failed test sends the new element back to C-90 to be taken apart
+    "await_position": list(SHOP_APPROVERS),
+    "await_disassembly": list(SHOP_APPROVERS),  # a failed test comes back to C-90 or the cell shop to be taken apart
 }
 WORKORDER_STAGES: dict[str, list[str]] = {
     "open": ["planner"],
@@ -179,6 +181,11 @@ def _groups(db: Session, user: models.User, level: str = "edit") -> set[str]:
     perms = user_permission_map(db, user)
     need = LEVEL_RANK[level]
     return {g for g, key in GROUP_KEYS.items() if LEVEL_RANK.get(perms.get(key, "none"), 0) >= need}
+
+
+def _shop_approver(groups: set[str]) -> bool:
+    """C-90 and the cell shop may approve each other's steps."""
+    return bool(groups & set(SHOP_APPROVERS))
 
 
 def _can_view(db: Session, user: models.User, keys: tuple[str, ...] = VIEW_KEYS) -> bool:
@@ -725,11 +732,10 @@ def cartable_desk(db: Session = Depends(get_db), user: models.User = Depends(get
             "recoated_preview": (pool.get("recoated") or [])[:4],
         }
 
-    if "c90" in desk_groups:
-        snapshots["c90"] = {
-            "pool": pool_snap,
-            "recent_assemblies": _recent_by_date(db, "assembly_date"),
-            "recent_disassemblies": _recent_by_date(db, "disassembly_date"),
+    if {"c90", "cellshop"} & set(desk_groups):
+        shop_counts = {
+            "await_shop": sum(1 for r in waiting if r.get("flow") == "cell" and r.get("status") == "await_shop"),
+            "in_shop": sum(1 for r in waiting if r.get("flow") == "cell" and r.get("status") == "in_shop"),
             "await_disassembly": sum(1 for r in waiting if r.get("flow") == "cell" and r.get("status") == "await_disassembly"),
             "await_reinstall": sum(1 for r in waiting if r.get("flow") == "cell" and r.get("status") == "await_reinstall"),
             "await_numbering": sum(1 for r in waiting if r.get("flow") == "cell" and r.get("status") == "await_numbering"),
@@ -740,13 +746,20 @@ def cartable_desk(db: Session = Depends(get_db), user: models.User = Depends(get
             "await_air": sum(1 for r in waiting if r.get("flow") == "assemble" and r.get("status") == "await_air"),
             "await_position": sum(1 for r in waiting if r.get("flow") == "assemble" and r.get("status") == "await_position"),
         }
-    if "cellshop" in desk_groups:
-        snapshots["cellshop"] = {
-            "pool": pool_snap,
-            "await_shop": sum(1 for r in waiting if r.get("flow") == "cell" and r.get("status") == "await_shop"),
-            "in_shop": sum(1 for r in waiting if r.get("flow") == "cell" and r.get("status") == "in_shop"),
-            "recent_assemblies": _recent_by_date(db, "assembly_date", 5),
-        }
+        if "c90" in desk_groups:
+            snapshots["c90"] = {
+                "pool": pool_snap,
+                "recent_assemblies": _recent_by_date(db, "assembly_date"),
+                "recent_disassemblies": _recent_by_date(db, "disassembly_date"),
+                **shop_counts,
+            }
+        if "cellshop" in desk_groups:
+            snapshots["cellshop"] = {
+                "pool": pool_snap,
+                "recent_assemblies": _recent_by_date(db, "assembly_date", 5),
+                "recent_disassemblies": _recent_by_date(db, "disassembly_date", 5),
+                **shop_counts,
+            }
     if "inspection" in desk_groups:
         snapshots["inspection"] = {
             "await_inspection": sum(
@@ -1019,7 +1032,7 @@ def coating_candidates(db: Session = Depends(get_db)):
 
 @router.post("/coating")
 def create_coating(body: CoatingCreateIn, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
-    _require_group(db, user, "c90")
+    _require_group(db, user, *SHOP_APPROVERS)
     unknown: list[str] = []
     anodes = _clean_lines(body.anodes, "anode", load_compact_index(db, models.Anode, "anode_nr"), unknown)
     cathodes = _clean_lines(body.cathodes, "cathode", load_compact_index(db, models.Cathode, "cathode_nr"), unknown)
@@ -1204,10 +1217,10 @@ def _coating_actions(db: Session, b: WfCoatingBatch, user: models.User) -> list[
     if b.status == "await_approval" and mine:
         acts.append("approve")
     early = b.status in ("await_company", "await_indent", "await_dispatch")
-    if early and ("c90" in groups or user.role == "admin"):
+    if early and (_shop_approver(groups) or user.role == "admin"):
         acts.append("request_inspections")
     managed = _can_manage(db, user, "coating", b.status)
-    if _can_cancel(user, b.status, b.created_by_id, "await_company", also=(early and "c90" in groups) or managed):
+    if _can_cancel(user, b.status, b.created_by_id, "await_company", also=(early and _shop_approver(groups)) or managed):
         acts.append("cancel")
     if managed:
         acts.append("edit")
@@ -1704,7 +1717,7 @@ def coating_reject(batch_id: int, body: NoteIn, db: Session = Depends(get_db), u
 def coating_cancel(batch_id: int, body: NoteIn, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
     b = _load_batch(db, batch_id)
     managed = _can_manage(db, user, "coating", b.status)
-    early = b.status in ("await_company", "await_indent", "await_dispatch") and "c90" in _groups(db, user)
+    early = b.status in ("await_company", "await_indent", "await_dispatch") and _shop_approver(_groups(db, user))
     if not _can_cancel(user, b.status, b.created_by_id, "await_company", also=early or managed):
         raise HTTPException(409, "Only the requester, the section supervisor, or an admin can cancel this request")
     _admin_cancel_note(user, body.note, required=managed)
@@ -2273,7 +2286,7 @@ def _cell_actions(db: Session, r: WfCellRequest, user: models.User) -> list[str]
     groups = _groups(db, user)
     acts: list[str] = []
     if (getattr(r, "request_kind", None) or "removal") == "numbering":
-        if r.status == "await_numbering" and "c90" in groups:
+        if r.status == "await_numbering" and _shop_approver(groups):
             acts.append("review")
         managed = _can_manage(db, user, "cell", r.status)
         if _can_cancel(user, r.status, r.created_by_id, "await_numbering", also=managed):
@@ -2283,15 +2296,15 @@ def _cell_actions(db: Session, r: WfCellRequest, user: models.User) -> list[str]
         if r.status not in CLOSED and (groups or r.created_by_id == user.id):
             acts.extend(["comment", "attach"])
         return acts
-    if r.status == "await_disassembly" and "c90" in groups:
+    if r.status == "await_disassembly" and _shop_approver(groups):
         acts.append("dismantle")
-    if r.status == "await_reinstall" and "c90" in groups:
+    if r.status == "await_reinstall" and _shop_approver(groups):
         acts.append("install")
     if r.status == "await_shutdown" and "operation" in groups:
         acts.append("shutdown")
-    if r.status == "await_shop" and "cellshop" in groups:
+    if r.status == "await_shop" and _shop_approver(groups):
         acts.append("receive")
-    if r.status in ("await_shop", "in_shop") and "cellshop" in groups:
+    if r.status in ("await_shop", "in_shop") and _shop_approver(groups):
         acts.append("decide")
     managed = _can_manage(db, user, "cell", r.status)
     if _can_cancel(user, r.status, r.created_by_id, "await_shutdown", also=(r.status == "await_shutdown" and "operation" in groups) or managed):
@@ -2615,10 +2628,10 @@ def cell_decide(request_id: int, body: CellDecideIn, db: Session = Depends(get_d
         r.received_date = date.today()
     if body.choice == "disassemble":
         # C-90 still has to confirm the dismantling; the request stays in their cartable.
-        _cell_move(db, r, "await_disassembly", "decide", user, note, data, also=("c90",))
+        _cell_move(db, r, "await_disassembly", "decide", user, note, data, also=SHOP_APPROVERS)
     elif body.choice == "keep":
         # A healthy cell in the shop is not finished until someone puts it back in a position.
-        _cell_move(db, r, "await_reinstall", "decide", user, note, data, also=("c90",))
+        _cell_move(db, r, "await_reinstall", "decide", user, note, data, also=SHOP_APPROVERS)
     else:
         _cell_move(db, r, "completed", "decide", user, note, data, also=("operation",))
     db.commit()
@@ -2718,7 +2731,7 @@ def cell_comment(request_id: int, body: CellCommentIn, db: Session = Depends(get
     if not text:
         raise HTTPException(400, "Write a message")
     _event(db, "cell", r, "comment", user, r.status, text)
-    hear = ["operation", "c90"] if (getattr(r, "request_kind", None) or "removal") == "numbering" else ["operation", "cellshop"]
+    hear = ["operation", *SHOP_APPROVERS]
     extra = _members(db, hear)
     if r.created_by_id:
         extra.add(r.created_by_id)
@@ -2734,7 +2747,7 @@ def cell_cancel(request_id: int, body: NoteIn, db: Session = Depends(get_db), us
         raise HTTPException(409, "Only the requester, the section supervisor, or an admin can cancel this request")
     _admin_cancel_note(user, body.note, required=_can_manage(db, user, "cell", r.status))
     rollback_cell(db, r)
-    _cell_move(db, r, "cancelled", "cancel", user, body.note, also=("cellshop",))
+    _cell_move(db, r, "cancelled", "cancel", user, body.note, also=SHOP_APPROVERS)
     db.commit()
     return _cell_detail(db, r, user)
 
@@ -2755,7 +2768,7 @@ def handoff_cell_requests(db: Session, element_nr: str, decision: str, actor: mo
     if status is None:
         close_cell_requests(db, element_nr, decision, actor, note)
         return
-    also = ("c90",) if status == "await_disassembly" else ("operation", "cellshop")
+    also = SHOP_APPROVERS if status == "await_disassembly" else ("operation", *SHOP_APPROVERS)
     for r in _open_cell_requests(db, element_nr):
         r.decision = decision
         if r.received_date is None:
@@ -3017,13 +3030,13 @@ def _attach_report(db: Session, r: WfInspectionRequest, report_id: int, actor: A
 def _insp_actions(db: Session, r: WfInspectionRequest, user: models.User) -> list[str]:
     groups = _groups(db, user)
     acts: list[str] = []
-    if r.status == "await_request" and "c90" in groups:
+    if r.status == "await_request" and _shop_approver(groups):
         acts.append("send")
     if r.status == "await_inspection" and "inspection" in groups:
         acts += ["fill", "link", "decide_inspection"]
     if r.status == "await_inspection" and "process" in groups:
         acts.append("decide_process")
-    early = (r.status == "await_request" and "c90" in groups) or (r.status == "await_inspection" and ("c90" in groups or r.created_by_id == user.id))
+    early = (r.status == "await_request" and _shop_approver(groups)) or (r.status == "await_inspection" and (_shop_approver(groups) or r.created_by_id == user.id))
     managed = _can_manage(db, user, "inspection", r.status)
     if _can_cancel(user, r.status, r.created_by_id, "await_request", also=early or managed):
         acts.append("cancel")
@@ -3078,7 +3091,7 @@ def _insp_move(db: Session, r: WfInspectionRequest, to_status: str, action: str,
     if to_status in CLOSED:
         r.completed_at = _now()
     _event(db, "inspection", r, action, actor, before, note, data)
-    extra = _members(db, ["c90"]) if to_status in CLOSED else set()
+    extra = _members(db, list(SHOP_APPROVERS)) if to_status in CLOSED else set()
     if r.created_by_id:
         extra.add(r.created_by_id)
     _notify(db, "inspection", r, actor, extra)
@@ -3553,7 +3566,7 @@ def inspection_comment(request_id: int, body: CellCommentIn, db: Session = Depen
         raise HTTPException(403, "Only the requester and the workflow groups can write on this request")
     text = body.note.strip()
     _event(db, "inspection", r, "comment", user, r.status, text)
-    extra = _members(db, ["c90", "inspection"])
+    extra = _members(db, [*SHOP_APPROVERS, "inspection"])
     if r.created_by_id:
         extra.add(r.created_by_id)
     _notify(db, "inspection", r, user, extra)
@@ -3581,7 +3594,7 @@ def coating_request_inspections(batch_id: int, body: NoteIn, db: Session = Depen
     """C-90 asks inspection for the missing Element Inspection forms of a recoating request in one go."""
     b = _load_batch(db, batch_id)
     if "request_inspections" not in _coating_actions(db, b, user):
-        raise HTTPException(403, "Only C-90 can ask for inspections before the pieces are sent")
+        raise HTTPException(403, "Only C-90 or the cell shop can ask for inspections before the pieces are sent")
     items = _batch_items(db, b)
     forms = coating_inspections(db, items)
     codes = _title("coating", b, db)
@@ -3664,7 +3677,7 @@ def inspection_report_saved(db: Session, report: models.InspectionReport) -> Non
 
 
 def _can_request_assemble(db: Session, user: models.User) -> bool:
-    return user.role == "admin" or "c90" in _groups(db, user)
+    return user.role == "admin" or _shop_approver(_groups(db, user))
 
 
 def _load_assemble(db: Session, request_id: int) -> WfAssembleRequest:
@@ -3924,17 +3937,17 @@ def _migrate_assemble_status(db: Session, r: WfAssembleRequest) -> bool:
 def _assemble_actions(db: Session, r: WfAssembleRequest, user: models.User) -> list[str]:
     groups = _groups(db, user)
     acts: list[str] = []
-    if r.status == "await_assembly" and "c90" in groups:
+    if r.status == "await_assembly" and _shop_approver(groups):
         acts.append("assemble")
-    if r.status == "await_air" and "c90" in groups:
+    if r.status == "await_air" and _shop_approver(groups):
         acts.append("submit_air")
     if r.status == "await_insp_sign" and "inspection" in groups:
         acts += ["sign_insp", "reject_insp", "fail_test"]
     if r.status == "await_proc_sign" and "process" in groups:
         acts += ["sign_proc", "reject_proc", "fail_test"]
-    if r.status == "await_position" and "c90" in groups:
+    if r.status == "await_position" and _shop_approver(groups):
         acts.append("position")
-    if r.status == "await_disassembly" and "c90" in groups:
+    if r.status == "await_disassembly" and _shop_approver(groups):
         acts.append("disassemble")
     managed = _can_manage(db, user, "assemble", r.status)
     early = r.status == "await_air" and r.created_by_id == user.id
@@ -4293,7 +4306,7 @@ def get_assemble_request(request_id: int, db: Session = Depends(get_db), user: m
 def create_assemble_request(body: AssembleCreateIn, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
     """C-90 starts a new-element assemble from assembly-stock anode and cathode."""
     if not _can_request_assemble(db, user):
-        raise HTTPException(403, "Only C-90 can start assembling a new element")
+        raise HTTPException(403, "Only C-90 or the cell shop can start assembling a new element")
     anode = (body.anode_nr or "").strip()
     cathode = (body.cathode_nr or "").strip()
     membrane = (body.membrane_nr or "").strip()
@@ -4621,7 +4634,7 @@ def assemble_comment(request_id: int, body: NoteIn, db: Session = Depends(get_db
 def assemble_cancel(request_id: int, body: NoteIn, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
     r = _load_assemble(db, request_id)
     if "cancel" not in _assemble_actions(db, r, user):
-        raise HTTPException(409, "Only C-90 or an admin can cancel this assemble request")
+        raise HTTPException(409, "Only C-90, the cell shop, or an admin can cancel this assemble request")
     _admin_cancel_note(user, body.note, required=True)
     rollback_assemble(db, r)
     _move(db, "assemble", r, "cancelled", "cancel", user, body.note, notify_creator=True)

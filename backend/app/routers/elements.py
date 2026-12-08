@@ -879,9 +879,13 @@ def element_history(element_nr: str, db: Session = Depends(get_db)):
 
 
 @router.get("/integrity/report")
-def integrity_report(_admin=Depends(require_admin), db: Session = Depends(get_db)):
-    """What the relationship repair would change (nothing is written)."""
-    return summarize(plan_repairs(db))
+def integrity_report(_user=Depends(get_current_user), db: Session = Depends(get_db)):
+    """What the relationship repair would change, plus the rows those duplicates are."""
+    plan = plan_repairs(db)
+    data = summarize(plan)
+    data["duplicate_copies"] = plan["duplicate_copies"]
+    data["open_twice"] = plan["open_twice"]
+    return data
 
 
 @router.post("/integrity/repair")

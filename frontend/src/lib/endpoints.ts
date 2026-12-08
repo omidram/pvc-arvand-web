@@ -291,6 +291,8 @@ export const elementsApi = {
     duplicate_installations: number;
     unclosed_replaced_installations: number;
     unpadded_positions: number;
+    duplicate_copies?: { id: number; element_nr: string | null; electrolyzer: string | null; position: string | null }[][];
+    open_twice?: { element_nr: string | null; places: { id: number; element_nr: string | null; electrolyzer: string | null; position: string | null }[] }[];
   }> => (await apiClient.get("/elements/integrity/report")).data,
   integrityRepair: async (): Promise<{
     applied: { duplicates_removed: number; installations_closed: number; positions_padded: number };

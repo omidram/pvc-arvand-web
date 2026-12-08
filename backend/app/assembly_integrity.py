@@ -23,7 +23,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from . import models
-from .warehouse import dol_for_element, load_shutdown_windows
+from .warehouse import compact_nr, dol_for_element, load_shutdown_windows
 
 _NOT_A_PART = re.compile(r"\d")
 
@@ -264,6 +264,34 @@ def find_duplicate_groups(rows: list[models.Element]) -> list[list[models.Elemen
     return out
 
 
+def _brief(row: models.Element) -> dict:
+    return {
+        "id": row.id,
+        "element_nr": row.element_nr,
+        "electrolyzer": row.electrolyzer,
+        "position": row.position,
+    }
+
+
+def open_element_numbers(rows: list[models.Element]) -> list[dict]:
+    """The same element number still open on more than one cell. These are listed, not deleted."""
+    buckets: dict[str, list[models.Element]] = defaultdict(list)
+    for row in rows:
+        if not is_open(row):
+            continue
+        key = compact_nr(row.element_nr)
+        if not key:
+            continue
+        buckets[key].append(row)
+    found = []
+    for members in buckets.values():
+        if len(members) < 2:
+            continue
+        found.append({"element_nr": members[0].element_nr, "places": [_brief(row) for row in members]})
+    found.sort(key=lambda item: compact_nr(item["element_nr"]))
+    return found
+
+
 def plan_repairs(db: Session) -> dict:
     rows = db.query(models.Element).order_by(models.Element.id.asc()).all()
     duplicates = find_duplicate_groups(rows)
@@ -278,6 +306,8 @@ def plan_repairs(db: Session) -> dict:
     return {
         "elements": len(rows),
         "duplicates": [[r.id for r in group] for group in duplicates],
+        "duplicate_copies": [[_brief(row) for row in group] for group in duplicates],
+        "open_twice": open_element_numbers(rows),
         "superseded": {int(k): v for k, v in superseded.items()},
         "padding": padding,
     }

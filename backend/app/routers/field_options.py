@@ -196,15 +196,16 @@ def sync_assembly_combos(db: Session) -> int:
                 seen.add(_key(clean))
                 values.append(clean)
         if rel.get("catalog_only"):
-            from ..decommission_reasons import keep_custom_title, official_reason
+            from ..decommission_reasons import official_reason
 
-            # Keep titles the plant defined or that stored notes clearly stand for; drop note text.
+            # Titles saved in Field lists stay exactly as written. Workshop notes on a record
+            # are folded to a known title and are not offered as their own choice.
             for table, field in rel["fields"]:
                 for opt in db.query(models.FieldOption).filter_by(table_name=table, field_name=field).all():
-                    title = official_reason(opt.value) or (_clean(opt.value) if keep_custom_title(opt.value) else "")
-                    if title and _key(title) not in seen:
-                        seen.add(_key(title))
-                        values.append(title)
+                    text = _clean(opt.value)
+                    if text and _key(text) not in seen:
+                        seen.add(_key(text))
+                        values.append(text)
             for model, column in rel["sources"]:
                 for text in _distinct(db, model, column):
                     title = official_reason(text)
@@ -259,6 +260,11 @@ def publish_assembly_value(db: Session, table: str, field: str, value: str | Non
     if rel and rel.get("catalog_only"):
         from ..decommission_reasons import keep_custom_title, official_reason
 
+        # An explicit Field-lists title is already stored by the caller. A note typed on a
+        # record is still reduced to a known title so the dropdown does not fill with minutes.
+        if db.query(models.FieldOption).filter_by(table_name=table, field_name=field).filter(models.FieldOption.value == text).first():
+            _store_option(db, targets, text)
+            return
         bits: list[str] = []
         for bit in text.split(","):
             title = official_reason(bit) or (_clean(bit) if keep_custom_title(bit) else "")
@@ -341,9 +347,15 @@ def _items(db: Session, table: str, field: str) -> list[dict[str, Any]]:
     """Every value of one field with its origin and how many records use it."""
     used = _in_use(db, table, field)
     by_key: dict[str, dict[str, Any]] = {}
+    stored = db.query(models.FieldOption).filter_by(table_name=table, field_name=field).all()
+    stored_keys = {_key(opt.value) for opt in stored}
     for value in BUILT_IN.get((table, field), []):
-        by_key[_key(value)] = {"id": None, "value": value, "managed": False, "built_in": True, "count": used.get(value, 0)}
-    for opt in db.query(models.FieldOption).filter_by(table_name=table, field_name=field).all():
+        key = _key(value)
+        # A default the plant removed or renamed must not come back on the next read.
+        if stored_keys and key not in stored_keys:
+            continue
+        by_key[key] = {"id": None, "value": value, "managed": False, "built_in": True, "count": used.get(value, 0)}
+    for opt in stored:
         by_key[_key(opt.value)] = {"id": opt.id, "value": opt.value, "managed": True, "built_in": False, "count": used.get(opt.value, 0)}
     # Values pinned in Field lists of the linked tables (e.g. a new coating added for anodes / elements).
     for model, column in EXTRA_SOURCES.get((table, field), []):
@@ -361,8 +373,15 @@ def _items(db: Session, table: str, field: str) -> list[dict[str, Any]]:
 
         cleaned: dict[str, dict[str, Any]] = {}
         for row in by_key.values():
-            if row.get("built_in"):
-                cleaned[_key(row["value"])] = row
+            # A title saved in Field lists, and a default still on the list, stay as written.
+            if row.get("managed") or row.get("built_in"):
+                key = _key(row["value"])
+                prev = cleaned.get(key)
+                if prev is None or (row.get("id") is not None and prev.get("id") is None):
+                    count = max(row["count"], prev["count"]) if prev else row["count"]
+                    cleaned[key] = {**row, "count": count}
+                else:
+                    prev["count"] = max(prev["count"], row["count"])
                 continue
             mapped = official_reason(row["value"])
             if mapped:

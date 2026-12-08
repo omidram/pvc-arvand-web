@@ -405,7 +405,7 @@ export function CellRequestsTab({ initialId }: { initialId?: number }) {
           <Inbox size={16} /> {t("cellReq.title")}
         </h3>
         <span className="wf-groups">
-          {groups.filter((g) => g === "operation" || g === "cellshop").map((g) => (
+          {groups.filter((g) => g === "operation" || g === "cellshop" || g === "c90").map((g) => (
             <Badge key={g} color="cyan">
               {t(`wf.group.${g}`)}
             </Badge>

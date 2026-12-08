@@ -206,7 +206,7 @@ def import_shop_workbook(
 
         wanted = _stage_key(raw.get("stage")) or (tab if tab in svc.MANUAL_STAGES else None)
         if wanted in svc.MANUAL_STAGES:
-            need = {"cellshop"} if wanted in ("awaiting_assembly", "assembling", "awaiting_qc", "ready") else {"operation"}
+            need = {"cellshop", "c90"} if wanted in ("awaiting_assembly", "assembling", "awaiting_qc", "ready") else {"operation"}
             if wanted == "awaiting_disassembly":
                 need = {"operation"}
             if not (groups & need):

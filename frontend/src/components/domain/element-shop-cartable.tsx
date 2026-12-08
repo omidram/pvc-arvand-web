@@ -84,7 +84,7 @@ export function ElementShopCartable({ onPickStage }: { editable?: boolean; onPic
   });
 
   const next = found ? NEXT[found.state] : undefined;
-  const mayConfirm = next === "disassembled" ? c90 : cellshop;
+  const mayConfirm = Boolean(next) && (c90 || cellshop);
 
   return (
     <section className="mon-panel ed-cartable">

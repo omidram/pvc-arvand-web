@@ -343,6 +343,8 @@ function GroupSnapshot({
     return (
       <div className="rcd-snap">
         <div className="rcd-stats rcd-stats-grid">
+          {step("await_shop", t("wf.desk.awaitShop"), num(snap, "await_shop") ? "late" : "neutral", Timer)}
+          {step("in_shop", t("wf.desk.inShop"), num(snap, "in_shop") ? "warn" : "neutral", Factory)}
           {step("await_disassembly", t("wf.desk.awaitDisassembly"), num(snap, "await_disassembly") ? "late" : "neutral", Wrench)}
           {step("await_reinstall", t("wf.desk.awaitReinstall"), num(snap, "await_reinstall") ? "warn" : "neutral", LayoutDashboard)}
           {step("await_numbering", t("wf.desk.awaitNumbering"), undefined, ClipboardList)}
@@ -382,6 +384,15 @@ function GroupSnapshot({
         <div className="rcd-stats rcd-stats-grid">
           {step("await_shop", t("wf.desk.awaitShop"), num(snap, "await_shop") ? "late" : "neutral", Timer)}
           {step("in_shop", t("wf.desk.inShop"), num(snap, "in_shop") ? "warn" : "neutral", Factory)}
+          {step("await_disassembly", t("wf.desk.awaitDisassembly"), num(snap, "await_disassembly") ? "late" : "neutral", Wrench)}
+          {step("await_reinstall", t("wf.desk.awaitReinstall"), num(snap, "await_reinstall") ? "warn" : "neutral", LayoutDashboard)}
+          {step("await_numbering", t("wf.desk.awaitNumbering"), undefined, ClipboardList)}
+          {step("await_inspection_request", t("wf.desk.awaitInspRequest"), num(snap, "await_inspection_request") ? "accent" : "neutral", ClipboardCheck)}
+          {step("coating_approval", t("wf.desk.coatingApproval"), undefined, Sparkles)}
+          {step("purchase_registration", t("wf.desk.purchaseReg"), undefined, ShoppingCart)}
+          {step("await_assembly", t("wf.desk.awaitAssembly"), num(snap, "await_assembly") ? "accent" : "neutral", ClipboardList)}
+          {step("await_air", t("wf.desk.awaitAir"), num(snap, "await_air") ? "warn" : "neutral", ClipboardCheck)}
+          {step("await_position", t("wf.desk.awaitPosition"), num(snap, "await_position") ? "warn" : "neutral", LayoutDashboard)}
         </div>
         {pool ? <PoolStrip pool={pool} t={t} /> : null}
         <RecentList title={t("wf.desk.recentAssemblies")} rows={asElements(snap.recent_assemblies)} dateKey="assembly_date" accent="assemble" t={t} />

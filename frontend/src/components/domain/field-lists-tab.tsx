@@ -60,7 +60,7 @@ export function FieldListsTab() {
   const [editing, setEditing] = useState<{ id: number; from: string; value: string } | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
   const [into, setInto] = useState("");
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
 
   const tables = catalog.data || [];
   const table = tables.some((c) => c.table === tableSel) ? tableSel : tables[0]?.table || "";
@@ -81,9 +81,9 @@ export function FieldListsTab() {
     queryClient.invalidateQueries({ queryKey: ["membrane-stock"] });
     queryClient.invalidateQueries({ queryKey: ["element-dashboard"] });
   }
-  function flash(text: string) {
-    setMessage(text);
-    window.setTimeout(() => setMessage(null), 4000);
+  function flash(text: string, ok = true) {
+    setMessage({ text, ok });
+    window.setTimeout(() => setMessage(null), 6000);
   }
 
   const addMutation = useMutation({
@@ -94,8 +94,9 @@ export function FieldListsTab() {
         try {
           await fieldOptionsApi.add(table, field, value);
           added += 1;
-        } catch {
-          skipped.push(value);
+        } catch (err) {
+          const why = errText(err);
+          skipped.push(why ? `${value} — ${why}` : value);
         }
       }
       return { added, skipped };
@@ -103,7 +104,10 @@ export function FieldListsTab() {
     onSuccess: ({ added, skipped }) => {
       setDraft("");
       refresh();
-      flash(t("fieldLists.added", { count: String(added) }) + (skipped.length ? " " + t("fieldLists.skipped", { list: skipped.join(", ") }) : ""));
+      flash(
+        t("fieldLists.added", { count: String(added) }) + (skipped.length ? " " + t("fieldLists.skipped", { list: skipped.join(", ") }) : ""),
+        added > 0,
+      );
     },
   });
   const renameMutation = useMutation({
@@ -148,12 +152,11 @@ export function FieldListsTab() {
       setEditing(null);
       return;
     }
+    if (row.count > 0 && !(await appConfirm(t("fieldLists.confirmApply", { count: String(row.count), from: row.value, to: value })))) {
+      setEditing(null);
+      return;
+    }
     if (row.id == null) {
-      const ok = await appConfirm(t("fieldLists.confirmApply", { count: String(row.count), from: row.value, to: value }));
-      if (!ok) {
-        setEditing(null);
-        return;
-      }
       try {
         const data = await fieldOptionsApi.merge(table, field, [row.value], value);
         setEditing(null);
@@ -164,12 +167,7 @@ export function FieldListsTab() {
       }
       return;
     }
-    const apply = await appConfirm(t("fieldLists.confirmApply", { count: String(row.count), from: row.value, to: value }));
-    if (!apply) {
-      setEditing(null);
-      return;
-    }
-    renameMutation.mutate({ id: row.id, value, apply: true });
+    renameMutation.mutate({ id: row.id, value, apply: row.count > 0 });
   }
 
   function toggle(value: string) {
@@ -227,7 +225,7 @@ export function FieldListsTab() {
           <span className="font-semibold">{t("fieldLists.search")}</span>
           <Input value={filter} onChange={(e) => setFilter(e.target.value)} className="w-48" />
         </label>
-        {message ? <span className="text-sm font-semibold text-green-700">{message}</span> : null}
+        {message ? <span className={`text-sm font-semibold ${message.ok ? "text-green-700" : "text-red-700"}`}>{message.text}</span> : null}
       </div>
 
       {editable ? (
@@ -332,15 +330,21 @@ export function FieldListsTab() {
                                 <X className="h-4 w-4" />
                               </button>
                             </>
-                          ) : row.managed && row.id != null ? (
+                          ) : (
                             <>
                               <button
                                 type="button"
                                 title={t("fieldLists.rename")}
-                                onClick={() => setEditing({ id: row.id as number, from: row.value, value: row.value })}
+                                onClick={() => setEditing({ id: row.id ?? -1, from: row.value, value: row.value })}
                               >
                                 <Pencil className="h-4 w-4" />
                               </button>
+                              {!row.built_in && !row.managed ? (
+                                <Button type="button" size="sm" variant="ghost" onClick={() => addMutation.mutate([row.value])}>
+                                  <Plus className="h-3.5 w-3.5" />
+                                  {t("fieldLists.pin")}
+                                </Button>
+                              ) : null}
                               <button
                                 type="button"
                                 title={t("fieldLists.remove")}
@@ -353,34 +357,6 @@ export function FieldListsTab() {
                               >
                                 <Trash2 className="h-4 w-4" />
                               </button>
-                            </>
-                          ) : (
-                            <>
-                              {!row.built_in ? (
-                                <button type="button" title={t("fieldLists.rename")} onClick={() => setEditing({ id: -1, from: row.value, value: row.value })}>
-                                  <Pencil className="h-4 w-4" />
-                                </button>
-                              ) : null}
-                              {!row.built_in && !row.managed ? (
-                                <Button type="button" size="sm" variant="ghost" onClick={() => addMutation.mutate([row.value])}>
-                                  <Plus className="h-3.5 w-3.5" />
-                                  {t("fieldLists.pin")}
-                                </Button>
-                              ) : null}
-                              {!row.built_in ? (
-                                <button
-                                  type="button"
-                                  title={t("fieldLists.remove")}
-                                  className="text-red-700"
-                                  onClick={async () => {
-                                    if (await appConfirm(t("fieldLists.confirmRemove", { value: row.value, count: String(row.count) }))) {
-                                      purgeMutation.mutate([row.value]);
-                                    }
-                                  }}
-                                >
-                                  <Trash2 className="h-4 w-4" />
-                                </button>
-                              ) : null}
                             </>
                           )}
                         </span>

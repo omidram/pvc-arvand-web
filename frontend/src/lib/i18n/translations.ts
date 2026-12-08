@@ -488,6 +488,9 @@ const en = {
     relationsIntro:
       "Checks every installation against the others: the same installation stored twice, installations still open although a newer one took over the same cell or the same anode / cathode / membrane (their days on line keep counting), and cell positions.",
     relationsDuplicates: "Duplicate installations (identical copies)",
+    relationsCopies: "Identical copies — open one",
+    relationsOpenTwice: "Same element number open in more than one cell",
+    relationsOpenTwiceHint: "Open a row to see that installation. These are kept: L2 and M2 may use the same number.",
     relationsUnclosed: "Replaced installations still open",
     relationsPadding: "Cell positions without 3 digits",
     relationsClean: "All relations are consistent.",
@@ -3722,6 +3725,9 @@ const fa: DeepPartialStrings<typeof en> = {
     relationsIntro:
       "هر نصب با بقیه مقایسه می‌شود: نصب تکراری، نصب‌هایی که باز مانده‌اند در حالی که نصب جدیدتری همان سلول یا همان آند / کاتد / ممبران را گرفته (روز بهره‌برداری آن‌ها تا امروز بالا می‌رود) و شماره سلول.",
     relationsDuplicates: "نصب‌های تکراری (کپی کاملاً یکسان)",
+    relationsCopies: "کپی‌های یکسان — یکی را باز کنید",
+    relationsOpenTwice: "همین شماره المنت در بیش از یک سلول باز است",
+    relationsOpenTwiceHint: "روی یک ردیف بزنید تا همان نصب باز شود. این‌ها حذف نمی‌شوند؛ L2 و M2 می‌توانند یک شماره داشته باشند.",
     relationsUnclosed: "نصب‌های جایگزین‌شدهٔ هنوز باز",
     relationsPadding: "شمارهٔ سلول بدون ۳ رقم",
     relationsClean: "همهٔ روابط سازگار است.",

@@ -496,7 +496,7 @@ export function CoatingWorkflowPanel({ onOpen }: { onOpen: (flow: WfFlow, id: nu
   const { t } = useI18n();
   const qc = useQueryClient();
   const meta = useWorkflowMeta();
-  const canRequest = (meta.data?.groups ?? []).includes("c90");
+  const canRequest = (meta.data?.groups ?? []).some((g) => g === "c90" || g === "cellshop");
   const [openOnly, setOpenOnly] = useState(true);
   const [pieceQ, setPieceQ] = useState("");
   const list = useQuery({

@@ -350,7 +350,7 @@ export function ElementLifecycleCard({ row, editable, onOpen }: { row: Element; 
   const steps = fresh ? [] : trackOf(item.state);
   const at = steps.indexOf(item.state);
   const next = NEXT[item.state];
-  const nextRole = next === "disassembled" ? c90 : cellshop;
+  const nextRole = Boolean(next) && (c90 || cellshop);
 
   return (
     <section className="asm-card">

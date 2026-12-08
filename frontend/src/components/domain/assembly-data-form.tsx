@@ -353,11 +353,11 @@ export function AssemblyDataForm() {
                 <Button size="sm" variant="secondary" onClick={() => setShowImport("disassembly")}>
                   <Upload size={14} /> {t("menus.importDemontage")}
                 </Button>
-                <Button size="sm" variant="secondary" onClick={() => setShowRelations(true)}>
-                  {t("elements.checkRelations")}
-                </Button>
               </>
             ) : null}
+            <Button size="sm" variant="secondary" onClick={() => setShowRelations(true)}>
+              {t("elements.checkRelations")}
+            </Button>
           </>
         }
       />
@@ -365,12 +365,34 @@ export function AssemblyDataForm() {
       {editable && isAdmin && showImport ? (
         <ImportAssemblyModal mode={showImport} onClose={() => setShowImport(null)} />
       ) : null}
-      {editable && isAdmin && showRelations ? <RelationsModal onClose={() => setShowRelations(false)} /> : null}
+      {showRelations ? (
+        <RelationsModal
+          canFix={isAdmin}
+          onClose={() => setShowRelations(false)}
+          onOpen={(elementNr, rowId) => {
+            setShowRelations(false);
+            openRecord(elementNr, rowId);
+          }}
+        />
+      ) : null}
     </>
   );
 }
 
-function RelationsModal({ onClose }: { onClose: () => void }) {
+function placeLabel(row: { element_nr: string | null; electrolyzer: string | null; position: string | null }) {
+  const cell = row.electrolyzer ? `${row.electrolyzer}-${row.position ?? ""}` : "—";
+  return `${row.element_nr || "—"} · ${cell}`;
+}
+
+function RelationsModal({
+  canFix,
+  onClose,
+  onOpen,
+}: {
+  canFix: boolean;
+  onClose: () => void;
+  onOpen: (elementNr: string, rowId: number | null) => void;
+}) {
   const { t } = useI18n();
   const queryClient = useQueryClient();
   const [fixed, setFixed] = useState<string | null>(null);
@@ -425,7 +447,44 @@ function RelationsModal({ onClose }: { onClose: () => void }) {
             </tbody>
           </table>
         ) : null}
-        {clean && !fixed ? <p className="text-sm font-semibold text-[#0d5c0d]">{t("elements.relationsClean")}</p> : null}
+        {data && !fixed && data.duplicate_copies?.length ? (
+          <div className="max-h-40 space-y-1 overflow-auto text-sm">
+            <p className="font-semibold">{t("elements.relationsCopies")}</p>
+            {data.duplicate_copies.map((group) => (
+              <p key={group.map((row) => row.id).join("-")}>
+                {group.map((row, index) => (
+                  <span key={row.id}>
+                    {index ? " · " : null}
+                    <button type="button" className="underline" onClick={() => row.element_nr && onOpen(row.element_nr, row.id)}>
+                      {placeLabel(row)}
+                    </button>
+                  </span>
+                ))}
+              </p>
+            ))}
+          </div>
+        ) : null}
+        {data && !fixed && data.open_twice?.length ? (
+          <div className="max-h-52 space-y-1 overflow-auto text-sm">
+            <p className="font-semibold">{t("elements.relationsOpenTwice")}</p>
+            <p className="text-xs text-[var(--win-muted)]">{t("elements.relationsOpenTwiceHint")}</p>
+            {data.open_twice.map((group) => (
+              <p key={group.element_nr || group.places.map((row) => row.id).join("-")}>
+                {group.places.map((row, index) => (
+                  <span key={row.id}>
+                    {index ? " · " : null}
+                    <button type="button" className="underline" onClick={() => row.element_nr && onOpen(row.element_nr, row.id)}>
+                      {placeLabel(row)}
+                    </button>
+                  </span>
+                ))}
+              </p>
+            ))}
+          </div>
+        ) : null}
+        {clean && !fixed && !data?.duplicate_copies?.length && !data?.open_twice?.length ? (
+          <p className="text-sm font-semibold text-[#0d5c0d]">{t("elements.relationsClean")}</p>
+        ) : null}
         {fixed ? (
           <div className="border-2 border-[#5fa85f] bg-[#d9f0d9] px-3 py-2 text-sm font-semibold text-[#0d5c0d]">{fixed}</div>
         ) : null}
@@ -434,9 +493,11 @@ function RelationsModal({ onClose }: { onClose: () => void }) {
           <Button variant="secondary" onClick={onClose}>
             {t("common.close")}
           </Button>
-          <Button disabled={!data || clean || !!fixed || repair.isPending} onClick={() => repair.mutate()}>
-            {t("elements.relationsFix")}
-          </Button>
+          {canFix ? (
+            <Button disabled={!data || clean || !!fixed || repair.isPending} onClick={() => repair.mutate()}>
+              {t("elements.relationsFix")}
+            </Button>
+          ) : null}
         </div>
       </div>
     </Modal>
