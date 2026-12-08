@@ -1,5 +1,5 @@
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
@@ -22,10 +22,50 @@ from ..demo_scope import demo_active, demo_scope
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 _last_seen_touch: dict[int, float] = {}
+_opened_day: dict[int, object] = {}
+
+
+def _note_opened(db: Session, user: models.User) -> None:
+    """One audit row per account per plant day when the program is opened.
+
+    A still-valid session does not pass through login again, so work activity
+    would otherwise show the person as absent. A restart the same day does not
+    write a second row.
+    """
+    today = (datetime.utcnow() + timedelta(minutes=210)).date()
+    if _opened_day.get(user.id) == today:
+        return
+    try:
+        start = datetime.combine(today, datetime.min.time()) - timedelta(minutes=210)
+        already = (
+            db.query(models.AuditLog.id)
+            .filter(
+                models.AuditLog.user_id == user.id,
+                models.AuditLog.action == "visit",
+                models.AuditLog.created_at >= start,
+                models.AuditLog.created_at < start + timedelta(days=1),
+            )
+            .first()
+        )
+        if already:
+            _opened_day[user.id] = today
+            return
+        audit.log_auth_event(
+            action="visit",
+            username=user.username,
+            success=True,
+            summary="Opened the program",
+            user_id=user.id,
+            user_role=user.role,
+        )
+        _opened_day[user.id] = today
+    except Exception:
+        return
 
 
 def mark_seen(db: Session, user: models.User) -> None:
     """Remember that this account is using the program. Writes at most twice a minute."""
+    _note_opened(db, user)
     now = time.monotonic()
     if now - _last_seen_touch.get(user.id, 0) < 30:
         return

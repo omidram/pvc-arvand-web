@@ -934,7 +934,7 @@ export type ActivityFilters = {
   granularity?: "day" | "week" | "month";
   calendar?: "gregorian" | "jalali";
 };
-export type ActivityPerson = { username: string; full_name: string | null; department: string | null };
+export type ActivityPerson = { username: string; full_name: string | null; department: string | null; last_seen_at?: string | null };
 export type ActivityRow = ActivityPerson & {
   counts: ActivityCounts;
   total: number;
@@ -960,6 +960,7 @@ export type ActivitySummary = {
   user_totals: ActivityRow[];
   period_totals: { period: string; period_start: string; period_end: string; counts: ActivityCounts; users: number; bulk: number }[];
   inactive_users: ActivityPerson[];
+  opened_without_work: ActivityRow[];
 };
 export type ActivityCellShopDay = {
   date: string;
@@ -982,6 +983,7 @@ export type ActivityCellShop = {
   by_user: { username: string; counts: ActivityCounts; total: number }[];
   by_electrolyzer: { electrolyzer: string; counts: ActivityCounts; total: number }[];
   days: ActivityCellShopDay[];
+  opened_only?: { username: string; full_name: string | null; department: string | null; last_at: string }[];
 };
 export type ActivityLabEntry = {
   label: string;

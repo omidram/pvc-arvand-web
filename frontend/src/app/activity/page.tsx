@@ -454,7 +454,8 @@ function SummaryTab({ base }: { base: ActivityFilters }) {
     return data.metrics.filter((m) => groups.includes(m.group) && data.user_totals.some((u) => (u.counts[m.key] ?? 0) > 0));
   }, [query.data, groups]);
 
-  const groupTotal = (row: ActivityRow) => metrics.reduce((sum, m) => sum + (row.counts[m.key] ?? 0), 0);
+  const groupTotal = (row: ActivityRow) =>
+    metrics.reduce((sum, m) => sum + (m.key === "logins" || m.key === "visits" ? 0 : (row.counts[m.key] ?? 0)), 0);
   const periodLabel = (r: { period: string; period_start?: string; period_end?: string }) => {
     if (granularity === "day" && r.period_start) return formatDate(r.period_start);
     if (granularity === "week" && r.period_start && r.period_end) return `${formatDate(r.period_start)} – ${formatDate(r.period_end)}`;
@@ -569,7 +570,8 @@ function SummaryTab({ base }: { base: ActivityFilters }) {
               <tbody>
                 {query.data.rows.map((r) => {
                   const total = groupTotal(r);
-                  if (total === 0 && r.bulk === 0) return null;
+                  const presence = (r.counts.visits ?? 0) + (r.counts.logins ?? 0);
+                  if (total === 0 && r.bulk === 0 && presence === 0) return null;
                   return (
                     <tr key={`${r.period}-${r.username}`}>
                       <td className="is-left">{periodLabel({ period: r.period ?? "", period_start: r.period_start, period_end: r.period_end })}</td>
@@ -593,12 +595,32 @@ function SummaryTab({ base }: { base: ActivityFilters }) {
             </table>
           </div>
 
+          {query.data.opened_without_work?.length ? (
+            <div className="mb-3 border border-[#808080] bg-[#fff8dc] p-2 text-[12px]">
+              <b>{t("activity.openedUsers")}</b> — {t("activity.openedHint")}
+              <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+                {query.data.opened_without_work.map((u) => (
+                  <span key={u.username}>
+                    <Person row={u} onOpen={setDetailUser} />
+                    {u.last_at ? <span className="text-[var(--win-muted)]"> ({formatDateTime(u.last_at)})</span> : null}
+                  </span>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
           {query.data.inactive_users.length ? (
             <div className="border border-[#808080] bg-[#ece9d8] p-2 text-[12px]">
               <b>{t("activity.inactiveUsers")}</b> — {t("activity.inactiveHint")}
               <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
                 {query.data.inactive_users.map((u) => (
-                  <Person key={u.username} row={u} />
+                  <span key={u.username}>
+                    <Person row={u} />
+                    <span className="text-[var(--win-muted)]">
+                      {" "}
+                      ({u.last_seen_at ? formatDateTime(u.last_seen_at) : t("activity.neverOpened")})
+                    </span>
+                  </span>
                 ))}
               </div>
             </div>
@@ -665,6 +687,20 @@ function CellShopTab({ base }: { base: ActivityFilters }) {
   return (
     <div>
       <p className="mb-2 text-[12px] text-[var(--win-muted)]">{t("activity.cellShopHelp")}</p>
+      {data?.opened_only?.length ? (
+        <div className="mb-3 border border-[#808080] bg-[#fff8dc] p-2 text-[12px]">
+          <b>{t("activity.openedUsers")}</b> — {t("activity.openedCellHint")}
+          <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+            {data.opened_only.map((u) => (
+              <span key={u.username}>
+                <b>{u.username}</b>
+                {u.full_name ? <span className="text-[var(--win-muted)]"> · {u.full_name}</span> : null}
+                <span className="text-[var(--win-muted)]"> ({formatDateTime(u.last_at)})</span>
+              </span>
+            ))}
+          </div>
+        </div>
+      ) : null}
       {query.isLoading ? <LoadingState /> : null}
       {query.isError ? <ErrorState message={(query.error as Error).message} /> : null}
       {data ? (

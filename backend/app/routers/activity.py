@@ -65,6 +65,7 @@ METRICS: list[tuple[str, str]] = [
     ("op_remarks", "operation"),
     ("other", "other"),
     ("logins", "other"),
+    ("visits", "other"),
 ]
 METRIC_KEYS = [m for m, _ in METRICS]
 ELEMENT_METRICS = {"el_new", "el_assembled", "el_disassembled", "el_commissioned", "el_decommissioned", "el_edited", "el_deleted"}
@@ -143,6 +144,8 @@ def _classify(resource: str, action: str, changes: dict | None) -> list[str]:
     """Metric keys one audit row counts towards."""
     if action == "login":
         return ["logins"]
+    if action == "visit":
+        return ["visits"]
     if action not in ("create", "update", "delete"):
         return []
     if resource == "elements":
@@ -256,7 +259,7 @@ def load_events(db: Session, start: date, end: date, users: set[str] | None = No
         return []
     lo, hi = _utc_bounds(start, end)
     A = models.AuditLog
-    base_filter = [A.created_at >= lo, A.created_at < hi, A.success.is_(True), A.action.in_(("create", "update", "delete", "login"))]
+    base_filter = [A.created_at >= lo, A.created_at < hi, A.success.is_(True), A.action.in_(("create", "update", "delete", "login", "visit"))]
     if users is not None:
         base_filter.append(func.lower(A.username).in_(sorted(users)))
     events: list[Event] = []
@@ -308,7 +311,52 @@ def load_events(db: Session, start: date, end: date, users: set[str] | None = No
         .all()
     ):
         add(row)
+    _add_seen_without_audit(db, events, start, end, users)
     return events
+
+
+def _server_clock_is_utc() -> bool:
+    """``last_seen_at`` is ``datetime.now()``. On a UTC server that instant still needs the Iran offset."""
+    return abs((datetime.now() - datetime.utcnow()).total_seconds()) < 45 * 60
+
+
+def plant_from_seen(when: datetime) -> datetime:
+    if _server_clock_is_utc():
+        return when + TZ_OFFSET
+    return when
+
+
+def _add_seen_without_audit(db: Session, events: list[Event], start: date, end: date, users: set[str] | None) -> None:
+    """Opening the program updates ``last_seen_at`` and does not write a login when the session is still valid.
+
+    One presence row for that last open, so a person who only looked is not listed as absent.
+    A real login or visit in the same range already proves they were here.
+    """
+    present = {e.username.lower() for e in events if e.username and e.metric in ("logins", "visits")}
+    query = db.query(models.User).filter(models.User.is_active.is_(True), models.User.last_seen_at.isnot(None))
+    for user in query:
+        key = (user.username or "").lower()
+        if not key or key in present:
+            continue
+        if users is not None and key not in users:
+            continue
+        seen = user.last_seen_at
+        if seen is None:
+            continue
+        at = plant_from_seen(seen)
+        if at.date() < start or at.date() > end:
+            continue
+        events.append(
+            Event(
+                at=at,
+                username=user.username,
+                metric="visits",
+                resource="auth",
+                resource_id=user.username,
+                bulk=False,
+                action="visit",
+            )
+        )
 
 
 def _user_directory(db: Session) -> dict[str, dict[str, Any]]:
@@ -321,15 +369,16 @@ def _user_directory(db: Session) -> dict[str, dict[str, Any]]:
             "department": roles.get(u.role_id) if u.role_id else None,
             "role_id": u.role_id,
             "is_active": u.is_active,
+            "last_seen_at": plant_from_seen(u.last_seen_at).isoformat() if u.last_seen_at else None,
         }
     return out
 
 
 def _person(directory: dict[str, dict[str, Any]], username: str) -> dict[str, Any]:
     if not username:
-        return {"username": "(system)", "full_name": "Automatic / background jobs", "department": None, "role_id": None}
+        return {"username": "(system)", "full_name": "Automatic / background jobs", "department": None, "role_id": None, "last_seen_at": None}
     info = directory.get(username.lower())
-    return info or {"username": username, "full_name": None, "department": None, "role_id": None}
+    return info or {"username": username, "full_name": None, "department": None, "role_id": None, "last_seen_at": None}
 
 
 @router.get("/meta")
@@ -387,7 +436,7 @@ def _build_summary(db: Session, start: date, end: date, granularity: str, calend
             "full_name": info.get("full_name"),
             "department": info.get("department"),
             "counts": cell["counts"],
-            "total": sum(v for k, v in cell["counts"].items() if k != "logins"),
+            "total": sum(v for k, v in cell["counts"].items() if k not in ("logins", "visits")),
             "bulk": cell["bulk"],
             "distinct_elements": len(cell["elements"]),
             "active_days": len(cell["days"]),
@@ -414,14 +463,20 @@ def _build_summary(db: Session, start: date, end: date, granularity: str, calend
     user_totals = sorted((render(c, who) for who, c in totals.items()), key=lambda r: (-r["total"], r["username"].lower()))
     seen = {r["username"].lower() for r in user_totals}
     idle = [
-        {"username": d["username"], "full_name": d["full_name"], "department": d["department"]}
+        {
+            "username": d["username"],
+            "full_name": d["full_name"],
+            "department": d["department"],
+            "last_seen_at": d.get("last_seen_at"),
+        }
         for d in directory.values()
         if d["is_active"]
         and d["username"].lower() not in seen
         and (role_id is None or d["role_id"] == role_id)
         and (not username or d["username"].lower() == username.strip().lower())
     ]
-    return rows, user_totals, sorted(period_totals.values(), key=lambda p: p["period"]), idle
+    opened = [r for r in user_totals if r["total"] == 0 and ((r["counts"].get("logins") or 0) + (r["counts"].get("visits") or 0)) > 0]
+    return rows, user_totals, sorted(period_totals.values(), key=lambda p: p["period"]), idle, opened
 
 
 @router.get("/summary")
@@ -435,7 +490,7 @@ def activity_summary(
     db: Session = Depends(get_db),
 ):
     start, end = _range(date_from, date_to)
-    rows, user_totals, period_totals, idle = _build_summary(db, start, end, granularity, calendar, username, role_id)
+    rows, user_totals, period_totals, idle, opened = _build_summary(db, start, end, granularity, calendar, username, role_id)
     return {
         "date_from": start.isoformat(),
         "date_to": end.isoformat(),
@@ -446,6 +501,7 @@ def activity_summary(
         "user_totals": user_totals,
         "period_totals": period_totals,
         "inactive_users": idle,
+        "opened_without_work": opened,
     }
 
 
@@ -460,7 +516,7 @@ def activity_summary_export(
     db: Session = Depends(get_db),
 ):
     start, end = _range(date_from, date_to)
-    rows, _, _, _ = _build_summary(db, start, end, granularity, calendar, username, role_id)
+    rows, _, _, _, _ = _build_summary(db, start, end, granularity, calendar, username, role_id)
     fields = ["period", "period_start", "period_end", "username", "full_name", "department", *METRIC_KEYS, "distinct_elements", "active_days", "bulk", "first_at", "last_at"]
     flat = []
     for r in rows:

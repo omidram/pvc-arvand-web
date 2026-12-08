@@ -300,8 +300,8 @@ def user_detail(
             bulk_total += 1
             continue
         d["counts"][e.metric] += 1
-        d["resources"][e.resource] += 1
-        if e.metric != "logins":
+        if e.metric not in ("logins", "visits"):
+            d["resources"][e.resource] += 1
             d["total"] += 1
             hours[e.at.hour] += 1
             by_resource[e.resource] += 1
@@ -345,9 +345,9 @@ def user_detail(
         "person": person,
         "date_from": start.isoformat(),
         "date_to": end.isoformat(),
-        "total": sum(by_metric[m] for m in by_metric if m != "logins"),
+        "total": sum(by_metric[m] for m in by_metric if m not in ("logins", "visits")),
         "bulk": bulk_total,
-        "active_days": sum(1 for d in out_days if d["total"]),
+        "active_days": sum(1 for d in out_days if d["counts"]),
         "by_metric": dict(by_metric.most_common()),
         "by_resource": [{"resource": k, "count": c} for k, c in by_resource.most_common()],
         "hours": hours,
@@ -372,6 +372,13 @@ def cell_shop_daily(
     directory = _user_directory(db)
     all_events = load_events(db, start, end, resolve_users(directory, username, role_id))
     events = [e for e in all_events if e.metric in ELEMENT_METRICS and not e.bulk]
+    opened_at: dict[str, datetime] = {}
+    for e in all_events:
+        if e.bulk or e.metric not in ("visits", "logins") or not e.username:
+            continue
+        who = _person(directory, e.username)["username"]
+        if who not in opened_at or e.at > opened_at[who]:
+            opened_at[who] = e.at
     metrics = sorted(ELEMENT_METRICS)
 
     days: dict[date, dict[str, Any]] = {}
@@ -433,6 +440,11 @@ def cell_shop_daily(
         "by_user": [{"username": u, "counts": pack(c), "total": sum(c.values())} for u, c in sorted(by_user.items(), key=lambda kv: -sum(kv[1].values()))],
         "by_electrolyzer": [{"electrolyzer": el, "counts": pack(c), "total": sum(c.values())} for el, c in sorted(by_el.items())],
         "days": out,
+        "opened_only": [
+            {"username": who, "full_name": _person(directory, who).get("full_name"), "department": _person(directory, who).get("department"), "last_at": at.isoformat()}
+            for who, at in sorted(opened_at.items(), key=lambda kv: kv[0].lower())
+            if who not in by_user
+        ],
     }
 
 

@@ -2330,7 +2330,7 @@ const en = {
   activity: {
     title: "Work activity",
     description:
-      "Who did what, per day, week or month — built from the audit trail. Imports, syncs and repairs are counted separately so they do not inflate a person's numbers.",
+      "Who did what, per day, week or month — built from the audit trail. Opening the program counts even when nothing is saved. Imports, syncs and repairs are counted separately so they do not inflate a person's numbers.",
     tabSummary: "Summary by user",
     tabCellShop: "Cell shop",
     tabLab: "Laboratory",
@@ -2360,8 +2360,12 @@ const en = {
     bulkHint: "Rows created by imports / syncs / repairs (not included in the total)",
     lastActivity: "Last activity",
     noActivity: "No activity in this period",
-    inactiveUsers: "No activity recorded for",
-    inactiveHint: "active accounts with nothing saved in this period",
+    inactiveUsers: "Did not open the program",
+    inactiveHint: "active accounts with no open and no saved work in this period. The time is the last time this program saw them.",
+    neverOpened: "never",
+    openedUsers: "Opened the program, saved nothing",
+    openedHint: "these accounts were in the program in this period. The time is the last open. Nothing was saved, so the work columns stay empty.",
+    openedCellHint: "these accounts opened the program in this period and saved no assembly row.",
     byUser: "By user",
     cellShopHelp:
       "Assembly Data work per day: new element records, assembled, disassembled, commissioned and decommissioned. Click a day to see the elements.",
@@ -2419,6 +2423,7 @@ const en = {
     metric_op_remarks: "Remarks / test runs",
     metric_other: "Other changes",
     metric_logins: "Logins",
+    metric_visits: "Opened the program",
     tabEvents: "Event log (every action)",
     tabWarehouse: "Warehouse / procurement",
     group: "Area",
@@ -5566,7 +5571,7 @@ const fa: DeepPartialStrings<typeof en> = {
   activity: {
     title: "گزارش فعالیت کاربران",
     description:
-      "اینکه چه کسی چه کاری انجام داده است (روزانه، هفتگی، ماهانه) — بر اساس لاگ سیستم. ورودی‌های گروهی (ایمپورت، همگام‌سازی، اصلاح) جدا شمرده می‌شوند تا آمار افراد را بالا نبرند.",
+      "اینکه چه کسی چه کاری انجام داده است (روزانه، هفتگی، ماهانه) — بر اساس لاگ سیستم. باز کردن برنامه هم شمرده می‌شود، حتی اگر چیزی ذخیره نشده باشد. ورودی‌های گروهی (ایمپورت، همگام‌سازی، اصلاح) جدا شمرده می‌شوند تا آمار افراد را بالا نبرند.",
     tabSummary: "خلاصه به تفکیک کاربر",
     tabCellShop: "کارگاه سل",
     tabLab: "آزمایشگاه",
@@ -5596,8 +5601,12 @@ const fa: DeepPartialStrings<typeof en> = {
     bulkHint: "ردیف‌هایی که با ایمپورت / همگام‌سازی / اصلاح ساخته شده‌اند (در جمع نیستند)",
     lastActivity: "آخرین فعالیت",
     noActivity: "در این بازه فعالیتی ثبت نشده است",
-    inactiveUsers: "بدون فعالیت ثبت‌شده",
-    inactiveHint: "کاربران فعالی که در این بازه چیزی ذخیره نکرده‌اند",
+    inactiveUsers: "وارد برنامه نشده‌اند",
+    inactiveHint: "کاربران فعالی که در این بازه برنامه را باز نکرده‌اند و چیزی هم ذخیره نکرده‌اند. ساعت، آخرین باری است که این برنامه آن‌ها را دیده.",
+    neverOpened: "هرگز",
+    openedUsers: "وارد شده‌اند، چیزی ذخیره نکرده‌اند",
+    openedHint: "این حساب‌ها در این بازه داخل برنامه بوده‌اند. ساعت، آخرین باز شدن است. چون چیزی ذخیره نشده، ستون‌های کار خالی می‌ماند.",
+    openedCellHint: "این حساب‌ها در این بازه برنامه را باز کرده‌اند و ردیف مونتاژی ذخیره نکرده‌اند.",
     byUser: "به تفکیک کاربر",
     cellShopHelp:
       "کار روزانهٔ Assembly Data: المان جدید، مونتاژ، دمونتاژ، راه‌اندازی و خروج از مدار. روی هر روز کلیک کنید تا لیست المان‌ها را ببینید.",
@@ -5655,6 +5664,7 @@ const fa: DeepPartialStrings<typeof en> = {
     metric_op_remarks: "ملاحظات / تست‌ران",
     metric_other: "سایر تغییرات",
     metric_logins: "ورود به سیستم",
+    metric_visits: "باز کردن برنامه",
     tabEvents: "لاگ تک‌تک اقدامات",
     tabWarehouse: "انبار و تدارکات",
     group: "حوزه",
