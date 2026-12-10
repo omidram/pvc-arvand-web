@@ -5,7 +5,10 @@ import { useQuery } from "@tanstack/react-query";
 import { History } from "lucide-react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Modal } from "@/components/ui/modal";
+import { DateInput } from "@/components/ui/date-input";
 import { useI18n } from "@/lib/i18n/context";
+import { useCalendar } from "@/lib/calendar/context";
+import { JALALI_MONTHS_EN, JALALI_MONTHS_FA, gregorianToJalali, parseIsoDateParts } from "@/lib/calendar/jalali";
 import { statisticsApi, type CardHistoryPoint } from "@/lib/endpoints";
 import { formatNumber } from "@/lib/utils";
 
@@ -29,11 +32,18 @@ function localISO(day: Date): string {
   return `${day.getFullYear()}-${month}-${date}`;
 }
 
-function tickLabel(day: string, hour: number, fa: boolean): string {
-  const [year, month, date] = day.split("-").map(Number);
-  const stamp = new Date(year || 2000, (month || 1) - 1, date || 1);
-  const text = stamp.toLocaleDateString(fa ? "fa-IR" : "en-GB", { month: "short", day: "numeric" });
-  return `${text} ${String(hour).padStart(2, "0")}`;
+function tickLabel(day: string, hour: number, shamsi: boolean, fa: boolean): string {
+  const clock = String(hour).padStart(2, "0");
+  const parts = parseIsoDateParts(day);
+  if (!parts) return `${day} ${clock}`;
+  if (shamsi) {
+    const jalali = gregorianToJalali(parts.year, parts.month, parts.day);
+    const month = (fa ? JALALI_MONTHS_FA : JALALI_MONTHS_EN)[jalali.month - 1];
+    return `${jalali.day} ${month} ${clock}`;
+  }
+  const stamp = new Date(parts.year, parts.month - 1, parts.day);
+  const text = stamp.toLocaleDateString("en-GB", { month: "short", day: "numeric" });
+  return `${text} ${clock}`;
 }
 
 function axisTick(value: number, fa: boolean): string {
@@ -80,6 +90,7 @@ function CardHistoryModal({
   onClose: () => void;
 }) {
   const { t, locale } = useI18n();
+  const { isShamsi } = useCalendar();
   const fa = locale === "fa";
   const [span, setSpan] = useState<(typeof SPANS)[number]>(7);
   const [day, setDay] = useState("");
@@ -119,7 +130,7 @@ function CardHistoryModal({
           </div>
           <label className="dv-history-field">
             <span>{t("dashboard.cardHistoryDay")}</span>
-            <input type="date" value={day} onChange={(event) => setDay(event.target.value)} />
+            <DateInput type="date" value={day} className="dv-history-date" onChange={(event) => setDay(event.target.value.slice(0, 10))} />
           </label>
           <label className="dv-history-field">
             <span>{t("dashboard.cardHistoryHour")}</span>
@@ -145,7 +156,7 @@ function CardHistoryModal({
               ))}
             </div>
             <div className="dv-history-chart">
-              <HistoryChart series={series} points={points} fa={fa} />
+              <HistoryChart series={series} points={points} fa={fa} shamsi={isShamsi} />
             </div>
             <div className="dv-history-legend">
               {series.map((item) => (
@@ -155,7 +166,7 @@ function CardHistoryModal({
                 </span>
               ))}
             </div>
-            <ChangeList series={series} points={points} fa={fa} t={t} />
+            <ChangeList series={series} points={points} fa={fa} shamsi={isShamsi} t={t} />
           </>
         ) : null}
       </div>
@@ -225,9 +236,9 @@ function Stat({
   );
 }
 
-function HistoryChart({ series, points, fa }: { series: Series[]; points: CardHistoryPoint[]; fa: boolean }) {
+function HistoryChart({ series, points, fa, shamsi }: { series: Series[]; points: CardHistoryPoint[]; fa: boolean; shamsi: boolean }) {
   const rows = points.map((point) => ({
-    label: tickLabel(point.day, point.hour, fa),
+    label: tickLabel(point.day, point.hour, shamsi, fa),
     ...series.reduce<Record<string, number | null>>((acc, item) => {
       acc[item.key] = point.values[item.key] ?? null;
       return acc;
@@ -299,11 +310,13 @@ function ChangeList({
   series,
   points,
   fa,
+  shamsi,
   t,
 }: {
   series: Series[];
   points: CardHistoryPoint[];
   fa: boolean;
+  shamsi: boolean;
   t: (key: string, vars?: Record<string, string | number>) => string;
 }) {
   const rows: { label: string; text: string }[] = [];
@@ -317,7 +330,7 @@ function ChangeList({
       return [`${item.name} ${formatNumber(before, item.digits)} → ${formatNumber(after, item.digits)}`];
     });
     if (!bits.length) continue;
-    rows.push({ label: tickLabel(current.day, current.hour, fa), text: bits.join(" · ") });
+    rows.push({ label: tickLabel(current.day, current.hour, shamsi, fa), text: bits.join(" · ") });
   }
   const shown = rows.slice(-8).reverse();
   if (!shown.length) return null;

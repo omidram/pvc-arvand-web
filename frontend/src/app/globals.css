@@ -284,19 +284,26 @@ html[data-theme="dark"] .login-stage {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 1rem;
+  gap: 1.15rem;
   flex-wrap: wrap;
   background: transparent;
-  min-height: 110px;
+  min-height: 96px;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
 }
 
 .access-main-logo {
   display: block;
   width: auto;
   object-fit: contain;
-  background: transparent !important;
+  object-position: center;
+  background: none !important;
+  background-color: transparent !important;
   border: 0;
+  border-radius: 0;
   box-shadow: none;
+  filter: none;
 }
 
 .access-main-logo-acm {
@@ -8368,6 +8375,18 @@ html[data-theme="dark"] .wo-lines-table th, html[data-theme="dark"] .wo-lines-to
   color: #0f172a;
   font: inherit;
   font-weight: 700;
+}
+.dv-history-field .dv-history-date {
+  width: 7.4rem;
+  min-width: 7.4rem;
+  height: 32px;
+  border-radius: 10px;
+  font-weight: 700;
+}
+.dv-history-field .access-toolbar-btn {
+  height: 32px;
+  width: 28px;
+  border-radius: 10px;
 }
 .dv-history-note { margin: 0; font-size: 0.75rem; color: #64748b; }
 .dv-history-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.55rem; }
