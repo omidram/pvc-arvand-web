@@ -132,7 +132,12 @@ function PermissionMatrix({
                         ) : (
                           <span className="inline-block w-5" />
                         )}
-                        <span>{t(`nav.${key}`)}</span>
+                        <span>
+                          {t(`nav.${key}`)}
+                          {key.startsWith("wf_") ? (
+                            <span className="mt-0.5 block text-[10px] font-normal text-[var(--win-muted)]">{t("users.workflowAccessHint")}</span>
+                          ) : null}
+                        </span>
                         {fields.length > 0 ? (
                           <span className="text-[10px] font-normal text-[var(--win-muted)]">
                             ({fields.length} {t("users.fieldLabel").toLowerCase()})
@@ -147,7 +152,9 @@ function PermissionMatrix({
                         className="max-w-[160px]"
                       >
                         <option value="none">{t("enums.permissionLevel.none")}</option>
-                        <option value="view">{t("enums.permissionLevel.view")}</option>
+                        {!key.startsWith("wf_") || formLevel === "view" ? (
+                          <option value="view">{t("enums.permissionLevel.view")}</option>
+                        ) : null}
                         <option value="edit">{t("enums.permissionLevel.edit")}</option>
                       </Select>
                     </td>

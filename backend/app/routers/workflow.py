@@ -627,8 +627,14 @@ def _resume_parked_cell_requests(db: Session) -> None:
 
 
 def _cartable(db: Session, user: models.User) -> list[dict]:
+    """Rows the user can act on. View access does not fill the cartable.
+
+    A planner who can only edit work orders must not see every C-90 row.
+    After an action the status belongs to the next group, so the row leaves.
+    Administrators still receive every open flow.
+    """
     _resume_parked_cell_requests(db)
-    groups = _groups(db, user, "view")
+    groups = _groups(db, user, "edit")
     if not groups:
         return []
     out: list[dict] = []
@@ -706,8 +712,8 @@ def cartable_desk(db: Session = Depends(get_db), user: models.User = Depends(get
         raise HTTPException(403, "No workflow access")
     edit_groups = sorted(_groups(db, user, "edit"))
     view_groups = sorted(_groups(db, user, "view"))
-    # Prefer actor groups for desk tabs; fall back to view-only groups (e.g. plant management).
-    desk_groups = edit_groups or view_groups
+    # Tabs are the steps this person can act on. View-only access does not open a desk.
+    desk_groups = edit_groups
     waiting = _cartable(db, user)
     by_group: dict[str, dict] = {}
     for g in desk_groups:

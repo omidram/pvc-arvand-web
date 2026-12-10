@@ -2014,6 +2014,7 @@ const en = {
     menuAccess: "Menu & section access",
     menuAccessHint:
       "None = completely hidden (not shown in navigation). View = read-only. Edit = full access. Expand a form to set per-field view/edit rights.",
+    workflowAccessHint: "A workflow cartable is edit or nothing. View does not list its rows.",
     fieldAccess: "Field access",
     fieldAccessHint: "Leave a field on Inherit to use the form-level access. Override individual columns below.",
     inheritFormLevel: "Inherit",
@@ -5267,6 +5268,7 @@ const fa: DeepPartialStrings<typeof en> = {
     menuAccess: "دسترسی منو و بخش‌ها",
     menuAccessHint:
       "هیچ = کاملاً مخفی (در ناوبری دیده نمی‌شود). مشاهده = فقط خواندن. ویرایش = دسترسی کامل. روی هر فرم باز کنید تا دسترسی فیلدبه‌فیلد تنظیم شود.",
+    workflowAccessHint: "کارتابل گردش کار یا ویرایش است یا هیچ. «مشاهده» ردیف‌های آن را نشان نمی‌دهد.",
     fieldAccess: "دسترسی فیلدها",
     fieldAccessHint: "Inherit یعنی همان سطح فرم. برای هر ستون می‌توان مشاهده یا ویرایش جداگانه گذاشت.",
     inheritFormLevel: "ارث از فرم",

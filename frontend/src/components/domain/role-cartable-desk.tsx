@@ -539,7 +539,7 @@ export function RoleCartableDesk({ onOpen }: { onOpen: (flow: WfFlow, id: number
   const groupForMatch: WfGroup | "all" = active;
   const narrowed =
     picked === "late"
-      ? data.waiting.filter((row) => row.sla_state === "late")
+      ? source.filter((row) => row.sla_state === "late")
       : picked
         ? source.filter((row) => statMatch(picked, groupForMatch, row))
         : source;
@@ -560,7 +560,7 @@ export function RoleCartableDesk({ onOpen }: { onOpen: (flow: WfFlow, id: number
       return;
     }
     setPicked(key);
-    const matched = (key === "late" ? data.waiting : source).filter((row) => statMatch(key, groupForMatch, row));
+    const matched = source.filter((row) => statMatch(key, groupForMatch, row));
     if (matched.length === 1) onOpen(matched[0].flow, matched[0].id);
     else if (matched.length === 0 && STAT_PAGE[key]) router.push(STAT_PAGE[key]);
     else showList();
