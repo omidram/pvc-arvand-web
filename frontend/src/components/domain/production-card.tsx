@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { useFormula } from "@/lib/formulas";
 import { formatNumber } from "@/lib/utils";
+import { CardHistoryButton } from "@/components/domain/card-history";
 
 // Production per kiloampere per hour (ton). Chlorine = kA x 0.2074, caustic (NaOH 100%) = kA x 0.2336.
 export const CL2_TON_PER_KA_HOUR = 0.2074;
@@ -52,6 +53,7 @@ export function ProductionCard({ plantKa, trains }: { plantKa: number | null | u
 
   return (
     <div className="dv-card dv-production">
+      <CardHistoryButton card="production" title={fa ? "تولید کلر و کاستیک" : "Chlorine and caustic production"} />
       <div className="dv-card-title">{fa ? "تولید کلر و کاستیک" : "Chlorine and caustic production"}</div>
       <div className="dv-prod-pickers">
         <div className="dv-span" role="group">

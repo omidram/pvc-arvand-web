@@ -1,6 +1,6 @@
 "use client";
 
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 
 type Tone = "ok" | "warning" | "danger" | "info";
 
@@ -25,6 +25,7 @@ export function VoltageGauge({
   sub,
   tone = "info",
   digits = 2,
+  history,
 }: {
   value: number | null | undefined;
   max: number;
@@ -35,6 +36,7 @@ export function VoltageGauge({
   sub?: string;
   tone?: Tone;
   digits?: number;
+  history?: ReactNode;
 }) {
   const uid = useId().replace(/:/g, "");
   const safeMax = max > 0 ? max : 1;
@@ -46,6 +48,7 @@ export function VoltageGauge({
 
   return (
     <div className={`vg-gauge vg-${tone}`}>
+      {history}
       <div className="vg-ring">
         <svg viewBox="0 0 140 140" role="img" aria-label={label}>
           <defs>

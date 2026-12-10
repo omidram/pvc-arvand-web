@@ -9,6 +9,7 @@ import type { DashboardVoltageStats } from "@/lib/types";
 import { TRAIN_LETTERS, electrolyzerName, formatElectrolyzer, type TrainId } from "@/lib/plant-topology";
 import { VoltageGauge } from "@/components/domain/voltage-gauge";
 import { ProductionCard } from "@/components/domain/production-card";
+import { CardHistoryButton } from "@/components/domain/card-history";
 import { useI18n } from "@/lib/i18n/context";
 import { formatDate, formatNumber } from "@/lib/utils";
 import { useFormula } from "@/lib/formulas";
@@ -81,6 +82,7 @@ function Kpi({
   meta,
   spark,
   extra,
+  history,
 }: {
   icon: ComponentType<{ size?: number }>;
   tone: KpiTone;
@@ -90,10 +92,12 @@ function Kpi({
   meta?: string;
   spark?: { name: string; v: number }[];
   extra?: ReactNode;
+  history?: ReactNode;
 }) {
   const uid = useId().replace(/:/g, "");
   return (
     <div className={`dv-kpi dv-${tone}`}>
+      {history}
       <span className="dv-kpi-icon">
         <Icon size={18} />
       </span>
@@ -276,8 +280,10 @@ export function VoltageReportPanel({
           value={live.plant_total_ka != null ? formatNumber(live.plant_total_ka, 1) : "—"}
           unit={U.ka}
           spark={spark}
+          history={<CardHistoryButton card="plant_ka" title={t("dashboard.plantTotalLoad")} />}
         />
         <div className={`dv-kpi dv-amber dv-cap is-${capTone}`}>
+          <CardHistoryButton card="capacity" title={t("dashboard.unitCapacity")} />
           <span className="dv-kpi-icon">
             <Gauge size={18} />
           </span>
@@ -328,6 +334,7 @@ export function VoltageReportPanel({
           value={avgMw != null ? formatNumber(avgMw, 2) : "—"}
           unit={U.mw}
           extra={spanPick()}
+          history={<CardHistoryButton card="power" title={t("dashboard.plantPowerAvg")} />}
         />
         <Kpi
           icon={Banknote}
@@ -337,8 +344,10 @@ export function VoltageReportPanel({
           unit={periodCost != null ? t("dashboard.toman") : undefined}
           extra={spanPick()}
           meta={price != null && price > 0 ? t("dashboard.plantPowerCostHint", { price: formatNumber(price, price >= 1 ? 0 : 2), hours }) : undefined}
+          history={<CardHistoryButton card="cost" title={t("dashboard.plantPowerCost")} />}
         />
         <div className="dv-card dv-health">
+          <CardHistoryButton card="health" title={t("dashboard.healthGauge")} />
           <div className="dv-card-title">{t("dashboard.fromLive", { count: live.cell_count, els: live.online_count ?? live.electrolyzers.length })}</div>
           <div className="dv-donut">
             <ResponsiveContainer width="100%" height="100%">
@@ -377,6 +386,7 @@ export function VoltageReportPanel({
         </div>
 
         <div className="dv-card dv-trains">
+          <CardHistoryButton card="trains" title={`${t("monitoring.train1")} / ${t("monitoring.train2")}`} />
           {trains.map((line) => {
             const pct = line.total ? (line.online / line.total) * 100 : 0;
             return (
@@ -422,6 +432,7 @@ export function VoltageReportPanel({
             unit={U.v}
             tone={live.max_voltage != null && live.danger_limit > 0 && live.max_voltage >= live.danger_limit ? "danger" : "warning"}
             digits={3}
+            history={<CardHistoryButton card="max_voltage" title={t("dashboard.maxCellGauge")} />}
           />
         </div>
       </div>

@@ -918,6 +918,16 @@ class CellroomShiftLoad(Base):
     shutdown_note: Mapped[str | None] = mapped_column(String(200), nullable=True)
 
 
+class DashboardCardSample(Base):
+    """One hour of the live dashboard cards, so each card can show how its numbers moved."""
+
+    __tablename__ = "dashboard_card_samples"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    hour_key: Mapped[str] = mapped_column(String(13), unique=True, index=True)
+    captured_at: Mapped[datetime] = mapped_column(DateTime, index=True, default=datetime.utcnow)
+    payload: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
+
 class VoltageReading(Base):
     """Per-element voltage reading tied to a normalization batch."""
     __tablename__ = "voltage_readings"  # was: Spannungen

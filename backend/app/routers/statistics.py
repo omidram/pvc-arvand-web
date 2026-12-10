@@ -79,6 +79,20 @@ def dashboard(db: Session = Depends(get_db)):
     }
 
 
+@router.get("/dashboard/card-history", dependencies=[Depends(require_any_form_access("dashboard", "voltage"))])
+def dashboard_card_history(
+    card: str = Query(default="plant_ka"),
+    date_from: str | None = None,
+    date_to: str | None = None,
+    hour: int | None = Query(default=None, ge=0, le=23),
+    db: Session = Depends(get_db),
+):
+    """Points behind one dashboard card, filterable by day and hour."""
+    from ..card_history import build_card_history
+
+    return build_card_history(db, card, date_from, date_to, hour)
+
+
 @router.get("/dol-by-membrane-type", dependencies=[Depends(require_form_access("statistics"))])
 def dol_by_membrane_type(db: Session = Depends(get_db)):
     """Access Membrane Statistics (frmStatistikMembran / DOL) layout."""

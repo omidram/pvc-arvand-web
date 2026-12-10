@@ -8289,7 +8289,7 @@ html[data-theme="dark"] .wo-lines-table th, html[data-theme="dark"] .wo-lines-to
 }
 .dv-kpi-label {
   font-size: 0.7rem; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase;
-  color: #475569; text-align: center;
+  color: #475569; text-align: center; padding-inline: 1.4rem;
 }
 .dv-kpi-value {
   font-size: 2rem; font-weight: 900; line-height: 1.05; letter-spacing: -0.03em;
@@ -8324,6 +8324,7 @@ html[data-theme="dark"] .wo-lines-table th, html[data-theme="dark"] .wo-lines-to
 .dv-board > :nth-child(7) { order: 3; }
 .dv-board > :nth-child(8) { order: 6; }
 .dv-card {
+  position: relative;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 0.6rem;
   padding: 0.9rem 0.8rem;
@@ -8333,7 +8334,113 @@ html[data-theme="dark"] .wo-lines-table th, html[data-theme="dark"] .wo-lines-to
   background: #ffffff;
   box-shadow: 0 4px 14px rgba(15, 39, 68, 0.06);
 }
-.dv-card-title { font-size: 0.75rem; font-weight: 800; color: #475569; text-align: center; }
+.dv-card-title { font-size: 0.75rem; font-weight: 800; color: #475569; text-align: center; padding-inline: 1.5rem; }
+.dv-history-btn {
+  position: absolute;
+  z-index: 4;
+  top: 10px;
+  inset-inline-end: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid rgba(148, 163, 184, 0.5);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #334155;
+  box-shadow: 0 2px 8px rgba(15, 39, 68, 0.14);
+  cursor: pointer;
+}
+.dv-history-btn:hover { color: #1d4ed8; border-color: #93c5fd; background: #eff6ff; }
+.dv-board .vg-gauge { position: relative; }
+.dv-history { display: flex; flex-direction: column; gap: 0.75rem; }
+.dv-history-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.6rem 0.8rem; }
+.dv-history-field { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.72rem; font-weight: 800; color: #475569; }
+.dv-history-field input, .dv-history-field select {
+  min-width: 9.5rem;
+  height: 32px;
+  padding: 0 0.5rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #fff;
+  color: #0f172a;
+  font: inherit;
+  font-weight: 700;
+}
+.dv-history-note { margin: 0; font-size: 0.75rem; color: #64748b; }
+.dv-history-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.55rem; }
+.dv-history-stat {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.65rem 0.75rem 0.8rem;
+  border: 1px solid color-mix(in srgb, var(--dv-history, #2563eb) 35%, #e2e8f0);
+  border-radius: 14px;
+  background: linear-gradient(180deg, #fff, color-mix(in srgb, var(--dv-history, #2563eb) 8%, #fff));
+}
+.dv-history-stat span { font-size: 0.72rem; font-weight: 800; color: #64748b; }
+.dv-history-stat b { font-size: 1.35rem; font-weight: 900; letter-spacing: -0.03em; color: #0f172a; font-variant-numeric: tabular-nums; }
+.dv-history-stat small { font-size: 0.68rem; color: #64748b; }
+.dv-history-stat > i { position: absolute; inset-inline-start: 0; bottom: 0; height: 3px; border-radius: 999px; }
+.dv-history-chart {
+  height: 280px;
+  padding: 0.4rem 0.2rem 0.2rem;
+  border-radius: 16px;
+  background:
+    radial-gradient(120% 80% at 0% 0%, rgba(37, 99, 235, 0.08), transparent 46%),
+    linear-gradient(180deg, #f8fafc, #fff);
+  border: 1px solid #e2e8f0;
+}
+.dv-history-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem 0.9rem; font-size: 0.75rem; font-weight: 700; color: #334155; }
+.dv-history-legend span { display: inline-flex; align-items: center; gap: 0.35rem; }
+.dv-history-legend i, .dv-history-tip i { width: 9px; height: 9px; border-radius: 999px; display: inline-block; }
+.dv-history-tip {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 180px;
+  padding: 0.55rem 0.7rem;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.94);
+  color: #f8fafc;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.28);
+  font-size: 0.75rem;
+}
+.dv-history-tip b { font-size: 0.78rem; }
+.dv-history-tip span { display: flex; align-items: center; gap: 0.35rem; }
+.dv-history-tip strong { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.dv-history-changes p { margin: 0 0 0.35rem; font-size: 0.75rem; font-weight: 800; color: #475569; }
+.dv-history-changes ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; }
+.dv-history-changes li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.7rem;
+  padding: 0.4rem 0.65rem;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  font-size: 0.75rem;
+  color: #334155;
+}
+.dv-history-changes b { font-variant-numeric: tabular-nums; color: #0f172a; }
+.dv-history-empty {
+  padding: 2.2rem 1rem;
+  text-align: center;
+  border-radius: 16px;
+  border: 1px dashed #cbd5e1;
+  color: #64748b;
+  background: #f8fafc;
+}
+.dv-history-empty.is-error { color: #991b1b; border-color: #fecaca; background: #fef2f2; }
+html[data-theme="dark"] .dv-history-btn { background: #0f172a; color: #e2e8f0; border-color: #475569; }
+html[data-theme="dark"] .dv-history-field input, html[data-theme="dark"] .dv-history-field select { background: #0f172a; color: #f8fafc; border-color: #475569; }
+html[data-theme="dark"] .dv-history-stat { background: #0f172a; }
+html[data-theme="dark"] .dv-history-stat b, html[data-theme="dark"] .dv-history-changes b { color: #f8fafc; }
+html[data-theme="dark"] .dv-history-chart, html[data-theme="dark"] .dv-history-changes li, html[data-theme="dark"] .dv-history-empty { background: #0f172a; border-color: #334155; color: #cbd5e1; }
 .dv-donut { position: relative; width: 150px; height: 150px; }
 .dv-donut-center {
   position: absolute; inset: 0; display: flex; flex-direction: column;
@@ -8880,7 +8987,7 @@ html[data-theme="dark"] .dv-prod-foot { color: #94a3b8; }
 
 /* avg + max cell voltage gauges side by side, a little smaller */
 .dv-gauge-pair { display: flex; gap: 0.6rem; align-items: stretch; }
-.dv-gauge-pair .vg-gauge { flex: 1 1 0; min-width: 0; padding: 0.6rem 0.4rem 0.7rem; }
+.dv-gauge-pair .vg-gauge { position: relative; flex: 1 1 0; min-width: 0; padding: 1.7rem 0.4rem 0.7rem; }
 .dv-gauge-pair .vg-ring { max-width: 170px; }
 .dv-gauge-pair .vg-ring .vg-value { font-size: 1.3rem; }
 .dv-gauge-pair .vg-ring .vg-unit { font-size: 0.6rem; }

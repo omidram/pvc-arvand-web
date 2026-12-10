@@ -653,8 +653,15 @@ export const searchApi = {
 };
 
 // ---------------------------------------------------------------- Statistics
+export type CardHistoryPoint = { at: string; day: string; hour: number; values: Record<string, number | null> };
 export const statisticsApi = {
   dashboard: async (): Promise<T.DashboardStats> => (await apiClient.get("/statistics/dashboard")).data,
+  cardHistory: async (params: { card: string; date_from?: string; date_to?: string; hour?: number }): Promise<{
+    card: string;
+    date_from: string;
+    date_to: string;
+    points: CardHistoryPoint[];
+  }> => (await apiClient.get("/statistics/dashboard/card-history", { params })).data,
   dolByMembraneType: async (): Promise<T.DolByMembraneType[]> =>
     (await apiClient.get("/statistics/dol-by-membrane-type")).data,
   averagePower: async (params?: {

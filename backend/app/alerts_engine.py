@@ -739,7 +739,7 @@ def _voltage_live_stats(db: Session) -> dict[str, Any]:
             danger_limit = float(r.danger_threshold)
             break
 
-    return {
+    result = {
         "plant_total_voltage": round(plant_total, 2) if plant_total else None,
         "plant_total_ka": round(plant_ka, 3) if plant_ka else None,
         "plant_power_kw": round(plant_kw, 1) if plant_kw else None,
@@ -786,6 +786,13 @@ def _voltage_live_stats(db: Session) -> dict[str, Any]:
         "cell_gauge_max": cell_gauge_max,
         "electrolyzers": electrolyzers,
     }
+    try:
+        from .card_history import remember_dashboard_sample
+
+        remember_dashboard_sample(result)
+    except Exception:
+        pass
+    return result
 
 
 def _norm_pos(value) -> str:
