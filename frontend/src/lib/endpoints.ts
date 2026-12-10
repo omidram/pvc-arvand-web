@@ -292,11 +292,25 @@ export const elementsApi = {
     unclosed_replaced_installations: number;
     unpadded_positions: number;
     duplicate_copies?: { id: number; element_nr: string | null; electrolyzer: string | null; position: string | null }[][];
-    open_twice?: { element_nr: string | null; places: { id: number; element_nr: string | null; electrolyzer: string | null; position: string | null }[] }[];
+    open_twice?: {
+      element_nr: string | null;
+      kind?: "bluestar" | "same_cell" | "other";
+      places: { id: number; element_nr: string | null; electrolyzer: string | null; position: string | null }[];
+    }[];
+    superseded_rows?: {
+      id: number;
+      element_nr: string | null;
+      electrolyzer: string | null;
+      position: string | null;
+      close_on: string;
+      because: "cell" | "anode" | "cathode" | "membrane";
+      replaced_by: { id: number; element_nr: string | null; electrolyzer: string | null; position: string | null };
+    }[];
+    padding_rows?: { id: number; element_nr: string | null; electrolyzer: string | null; position: string | null; padded: string }[];
   }> => (await apiClient.get("/elements/integrity/report")).data,
-  integrityRepair: async (): Promise<{
+  integrityRepair: async (body: { duplicate_ids: number[]; close_ids: number[]; pad_ids: number[] }): Promise<{
     applied: { duplicates_removed: number; installations_closed: number; positions_padded: number };
-  }> => (await apiClient.post("/elements/integrity/repair")).data,
+  }> => (await apiClient.post("/elements/integrity/repair", body)).data,
   groupsOverview: async (): Promise<{ group_nr: string; element_count: number }[]> =>
     (await apiClient.get("/elements/groups/overview")).data,
   importAssemblyExcel: async (

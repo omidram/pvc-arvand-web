@@ -56,9 +56,9 @@ export function isAuxPlantPart(value: string | null | undefined): boolean {
   return (AUX_PLANT_PARTS as readonly string[]).includes((value || "").trim());
 }
 
-/** Full cell-room list (24): A1–M1 and A2–M2 (no I). */
+/** Full cell-room list (24): train 1 (A1–M1), then train 2 (A2–M2). No I. */
 export function allElectrolyzers(): string[] {
-  return TRAIN_LETTERS.flatMap((letter) => [`${letter}1`, `${letter}2`]);
+  return (["1", "2"] as const).flatMap((train) => TRAIN_LETTERS.map((letter) => `${letter}${train}`));
 }
 
 /** Normalize 1A / A1 / a1 → A1. Leaves non-cell-room names unchanged. */
@@ -86,10 +86,16 @@ export function electrolyzerAliases(name: string | null | undefined): string[] {
 export function compareElectrolyzers(a: string, b: string): number {
   const left = formatElectrolyzer(a);
   const right = formatElectrolyzer(b);
-  const la = left[0] || "";
-  const lb = right[0] || "";
-  if (la !== lb) return la.localeCompare(lb);
-  return left.localeCompare(right, undefined, { numeric: true });
+  const rank = (name: string): [number, string, string] => {
+    const match = name.match(/^([A-HJ-M])([12])$/);
+    if (!match) return [2, name, name];
+    return [Number(match[2]) - 1, match[1], name];
+  };
+  const la = rank(left);
+  const lb = rank(right);
+  if (la[0] !== lb[0]) return la[0] - lb[0];
+  if (la[1] !== lb[1]) return la[1].localeCompare(lb[1]);
+  return la[2].localeCompare(lb[2], undefined, { numeric: true });
 }
 
 /** Chinese Bluestar electrolyzers. A bipolar plate, not a Denora element stack. */

@@ -3,6 +3,7 @@ import re
 from datetime import date, datetime
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from pydantic import BaseModel, Field
 from sqlalchemy import Integer, cast, func, or_
 from sqlalchemy.orm import Session
 
@@ -885,14 +886,22 @@ def integrity_report(_user=Depends(get_current_user), db: Session = Depends(get_
     data = summarize(plan)
     data["duplicate_copies"] = plan["duplicate_copies"]
     data["open_twice"] = plan["open_twice"]
+    data["superseded_rows"] = plan["superseded_rows"]
+    data["padding_rows"] = plan["padding_rows"]
     return data
 
 
+class IntegritySelection(BaseModel):
+    duplicate_ids: list[int] = Field(default_factory=list)
+    close_ids: list[int] = Field(default_factory=list)
+    pad_ids: list[int] = Field(default_factory=list)
+
+
 @router.post("/integrity/repair")
-def integrity_repair(_admin=Depends(require_admin), db: Session = Depends(get_db)):
-    """Drop exact duplicate installations and close installations that a newer one replaced."""
+def integrity_repair(body: IntegritySelection, _admin=Depends(require_admin), db: Session = Depends(get_db)):
+    """Close or delete only the installations the user ticked. Nothing else is written."""
     plan = plan_repairs(db)
-    return {"found": summarize(plan), "applied": apply_repairs(db, plan)}
+    return {"found": summarize(plan), "applied": apply_repairs(db, plan, selection=body.model_dump())}
 
 
 @router.get("/duplicates/{component_type}")

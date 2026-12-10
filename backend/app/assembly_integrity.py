@@ -23,6 +23,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from . import models
+from .plant_topology import format_electrolyzer_name, is_bluestar_name
 from .warehouse import compact_nr, dol_for_element, load_shutdown_windows
 
 _NOT_A_PART = re.compile(r"\d")
@@ -149,35 +150,60 @@ def _links(row: models.Element) -> list[tuple[str, object]]:
     return links
 
 
-def superseded_map(rows: list[models.Element], today: date | None = None) -> dict[int, date]:
-    """{element id: day it was replaced} for installations still open although replaced.
+def bluestar_twin(row: models.Element, other: models.Element) -> bool:
+    """L2 and M2 are installed from the same sheet, so the same number on both is not a replacement."""
+    left = format_electrolyzer_name(row.electrolyzer)
+    right = format_electrolyzer_name(other.electrolyzer)
+    if left == right or not is_bluestar_name(left) or not is_bluestar_name(right):
+        return False
+    number = compact_nr(row.element_nr)
+    return bool(number) and number == compact_nr(other.element_nr)
 
-    Replaced = a later installation (strictly later start, not in the future) took the
-    same cell or the same anode / cathode / membrane.
+
+def superseded_details(rows: list[models.Element], today: date | None = None) -> list[dict]:
+    """Open installations a later one replaced, with the day, the link, and who took over.
+
+    The same element number living on both L2 and M2 is the twin sheet, not a replacement,
+    even when the two rows also share an anode, cathode or membrane number.
     """
     today = today or date.today()
     by_link: dict[tuple[str, object], list[models.Element]] = defaultdict(list)
     for row in rows:
         for link in _links(row):
             by_link[link].append(row)
-    result: dict[int, date] = {}
+    found: list[dict] = []
     for row in rows:
         if not is_open(row):
             continue
         start = installed_on(row)
         if start is None:
             continue
-        ends: list[date] = []
-        for link in _links(row):
-            for other in by_link[link]:
-                if other is row:
+        best: tuple[date, str, models.Element] | None = None
+        for kind, value in _links(row):
+            for other in by_link[(kind, value)]:
+                if other is row or bluestar_twin(row, other):
                     continue
                 other_start = installed_on(other)
-                if other_start and start < other_start <= today:
-                    ends.append(other_start)
-        if ends:
-            result[row.id] = min(ends)
-    return result
+                if other_start and start < other_start <= today and (best is None or other_start < best[0]):
+                    best = (other_start, kind, other)
+        if best is None:
+            continue
+        end, kind, other = best
+        found.append(
+            {
+                **_brief(row),
+                "close_on": end.isoformat(),
+                "because": kind,
+                "replaced_by": _brief(other),
+            }
+        )
+    found.sort(key=lambda item: (item["close_on"], compact_nr(item["element_nr"]), item["id"]))
+    return found
+
+
+def superseded_map(rows: list[models.Element], today: date | None = None) -> dict[int, date]:
+    """{element id: day it was replaced} for installations still open although replaced."""
+    return {item["id"]: date.fromisoformat(item["close_on"]) for item in superseded_details(rows, today)}
 
 
 def close_superseded_by(db: Session, saved: models.Element) -> int:
@@ -204,7 +230,7 @@ def close_superseded_by(db: Session, saved: models.Element) -> int:
         for row in rows:
             candidates[row.id] = row
     for row in candidates.values():
-        if row is saved or row.id == saved.id or not is_open(row):
+        if row is saved or row.id == saved.id or not is_open(row) or bluestar_twin(row, saved):
             continue
         other_start = installed_on(row)
         if other_start is None or not other_start < start:
@@ -287,8 +313,17 @@ def open_element_numbers(rows: list[models.Element]) -> list[dict]:
     for members in buckets.values():
         if len(members) < 2:
             continue
-        found.append({"element_nr": members[0].element_nr, "places": [_brief(row) for row in members]})
-    found.sort(key=lambda item: compact_nr(item["element_nr"]))
+        places = [_brief(row) for row in members]
+        names = {format_electrolyzer_name(row.electrolyzer) for row in members}
+        cells = {(format_electrolyzer_name(row.electrolyzer), position_int(row.position)) for row in members}
+        if names <= {"L2", "M2"} and names == {"L2", "M2"}:
+            kind = "bluestar"
+        elif len(cells) == 1:
+            kind = "same_cell"
+        else:
+            kind = "other"
+        found.append({"element_nr": members[0].element_nr, "kind": kind, "places": places})
+    found.sort(key=lambda item: (item["kind"] != "bluestar", compact_nr(item["element_nr"])))
     return found
 
 
@@ -297,24 +332,35 @@ def plan_repairs(db: Session) -> dict:
     duplicates = find_duplicate_groups(rows)
     drop_ids = {r.id for group in duplicates for r in group[1:]}
     live = [r for r in rows if r.id not in drop_ids]
-    superseded = superseded_map(live)
-    padding = [
-        (r.id, f"{position_int(r.position):03d}")
+    superseded_rows = superseded_details(live)
+    superseded = {item["id"]: date.fromisoformat(item["close_on"]) for item in superseded_rows}
+    padding_rows = [
+        {**_brief(r), "padded": f"{position_int(r.position):03d}"}
         for r in live
         if position_int(r.position) and 1 <= position_int(r.position) <= 168 and str(r.position).strip() != f"{position_int(r.position):03d}"
     ]
+    padding = [(item["id"], item["padded"]) for item in padding_rows]
     return {
         "elements": len(rows),
         "duplicates": [[r.id for r in group] for group in duplicates],
         "duplicate_copies": [[_brief(row) for row in group] for group in duplicates],
         "open_twice": open_element_numbers(rows),
         "superseded": {int(k): v for k, v in superseded.items()},
+        "superseded_rows": superseded_rows,
         "padding": padding,
+        "padding_rows": padding_rows,
     }
 
 
-def apply_repairs(db: Session, plan: dict | None = None) -> dict:
-    """Repeat until clean: closing a copy can make it identical to its twin."""
+def apply_repairs(db: Session, plan: dict | None = None, selection: dict | None = None) -> dict:
+    """Repeat until clean, or apply only the ids the user ticked.
+
+    ``selection`` keys are ``duplicate_ids``, ``close_ids`` and ``pad_ids``.
+    An empty selection changes nothing. Omitting it still repairs every row the
+    plan names (the offline script). L2/M2 twins are never in that plan.
+    """
+    if selection is not None:
+        return _apply_selected(db, selection, plan)
     total = {"duplicates_removed": 0, "installations_closed": 0, "positions_padded": 0}
     for _ in range(5):
         plan = plan or plan_repairs(db)
@@ -324,6 +370,49 @@ def apply_repairs(db: Session, plan: dict | None = None) -> dict:
             total[key] += value
         plan = None
     return total
+
+
+def _apply_selected(db: Session, selection: dict, plan: dict | None = None) -> dict:
+    plan = plan or plan_repairs(db)
+    dup_ok = {element_id for group in plan["duplicates"] for element_id in group[1:]}
+    drop_ids = [element_id for element_id in selection.get("duplicate_ids") or [] if element_id in dup_ok]
+    close_on = {item["id"]: date.fromisoformat(item["close_on"]) for item in plan["superseded_rows"]}
+    open_ids = {place["id"] for group in plan["open_twice"] for place in group["places"]}
+    pad_on = {item["id"]: item["padded"] for item in plan["padding_rows"]}
+    close_ids = [element_id for element_id in selection.get("close_ids") or [] if element_id in close_on or element_id in open_ids]
+    pad_ids = [element_id for element_id in selection.get("pad_ids") or [] if element_id in pad_on]
+    if not drop_ids and not close_ids and not pad_ids:
+        return {"duplicates_removed": 0, "installations_closed": 0, "positions_padded": 0}
+
+    removed = 0
+    for start in range(0, len(drop_ids), 500):
+        chunk = drop_ids[start : start + 500]
+        removed += (
+            db.query(models.Element)
+            .filter(models.Element.id.in_(chunk))
+            .delete(synchronize_session=False)
+        )
+
+    by_id = {row.id: row for row in db.query(models.Element).all()}
+    windows = load_shutdown_windows(db)
+    closed = 0
+    for element_id in close_ids:
+        row = by_id.get(element_id)
+        if row is None or not is_open(row):
+            continue
+        row.disassembly_date = close_on.get(element_id) or date.today()
+        row.dol_days = dol_for_element(row, windows)
+        closed += 1
+
+    padded = 0
+    for element_id in pad_ids:
+        row = by_id.get(element_id)
+        value = pad_on.get(element_id)
+        if row is not None and value and row.position != value:
+            row.position = value
+            padded += 1
+    db.commit()
+    return {"duplicates_removed": removed, "installations_closed": closed, "positions_padded": padded}
 
 
 def _apply_once(db: Session, plan: dict) -> dict:
