@@ -220,6 +220,8 @@ def _ensure_workflow_redesign() -> None:
             present = {col["name"] for col in inspect(engine).get_columns("wf_cell_requests")}
             if "request_kind" not in present:
                 conn.execute(text("ALTER TABLE wf_cell_requests ADD COLUMN request_kind VARCHAR(20) DEFAULT 'removal'"))
+            if "shop_note" not in present:
+                conn.execute(text("ALTER TABLE wf_cell_requests ADD COLUMN shop_note TEXT"))
         if "wf_purchases" in tables:
             present = {col["name"] for col in inspect(engine).get_columns("wf_purchases")}
             if "decisions" not in present:
@@ -228,6 +230,17 @@ def _ensure_workflow_redesign() -> None:
             conn.execute(text("DELETE FROM wf_planner_people WHERE skill LIKE '%?%'")) if "wf_planner_people" in tables else None
             conn.execute(text("UPDATE wf_purchases SET status = 'await_confirm_insp' WHERE status = 'await_confirm' AND decisions LIKE '%\"process\"%'"))
             conn.execute(text("UPDATE wf_purchases SET status = 'await_order' WHERE status = 'ordered' AND delivery_date IS NULL"))
+    try:
+        from .database import SessionLocal
+        from .routers.workflow import sync_open_cell_remarks
+
+        db = SessionLocal()
+        try:
+            sync_open_cell_remarks(db)
+        finally:
+            db.close()
+    except Exception:
+        pass
 
 
 _ensure_user_auth_source()

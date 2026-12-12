@@ -380,6 +380,12 @@ class NoteIn(BaseModel):
     note: str | None = None
 
 
+class ShopNoteIn(NoteIn):
+    """Cell-shop explanation. Sent only when that box was edited."""
+
+    shop_note: str | None = None
+
+
 # ------------------------------------------------------------------ deadlines
 
 
@@ -2226,6 +2232,88 @@ def _plant_reason(db: Session, element_nr: str | None, element_id: int | None) -
     return text[:800] or None
 
 
+_OPERATOR_MARK = "بهره بردار"
+_SHOP_MARK = "سل شاپ"
+_REMARK_MARKS = (_OPERATOR_MARK, _SHOP_MARK)
+
+
+def compose_cell_remarks(existing: str | None, operator: str | None, shop: str | None) -> str | None:
+    """Keep every other remark line, then the operator and cell-shop notes on their own labeled lines."""
+    other: list[str] = []
+    current: str | None = None
+    for raw in str(existing or "").splitlines():
+        line = raw.strip()
+        if not line:
+            current = None
+            continue
+        matched = next((mark for mark in _REMARK_MARKS if line.startswith(f"{mark}:")), None)
+        if matched:
+            current = matched
+            continue
+        if current:
+            continue
+        other.append(raw.rstrip())
+    lines = list(other)
+    for mark, text in ((_OPERATOR_MARK, operator), (_SHOP_MARK, shop)):
+        body = (text or "").strip()
+        if not body:
+            continue
+        parts = body.splitlines()
+        lines.append(f"{mark}: {parts[0].strip()}")
+        lines.extend(part.rstrip() for part in parts[1:] if part.strip())
+    joined = "\n".join(lines).strip()
+    return joined or None
+
+
+def _cell_element(db: Session, r: WfCellRequest) -> models.Element | None:
+    el = db.get(models.Element, r.element_id) if r.element_id else None
+    if el is None and r.element_nr:
+        el = _life_of(db, element_nr=r.element_nr)
+    return el
+
+
+def sync_open_cell_remarks(db: Session) -> None:
+    """Open removal requests already carry the operator text. Put it on the element remarks too."""
+    rows = (
+        db.query(WfCellRequest)
+        .filter(WfCellRequest.status.notin_(("completed", "cancelled")))
+        .all()
+    )
+    changed = False
+    for row in rows:
+        if (row.request_kind or "removal") == "numbering":
+            continue
+        el = _cell_element(db, row)
+        if el is None:
+            continue
+        nxt = compose_cell_remarks(el.remarks, row.problem, row.shop_note)
+        if (el.remarks or None) == nxt:
+            continue
+        el.remarks = nxt
+        changed = True
+    if changed:
+        db.commit()
+
+
+def _sync_cell_remarks(db: Session, r: WfCellRequest) -> None:
+    """The operator problem and the cell-shop note both live on the Assembly Data remarks."""
+    if (getattr(r, "request_kind", None) or "removal") == "numbering":
+        return
+    el = _cell_element(db, r)
+    if el is None:
+        return
+    el.remarks = compose_cell_remarks(el.remarks, r.problem, getattr(r, "shop_note", None))
+
+
+def _take_shop_note(db: Session, r: WfCellRequest, body, user: models.User) -> None:
+    if "shop_note" not in getattr(body, "model_fields_set", set()):
+        return
+    if user.role != "admin" and not _shop_approver(_groups(db, user)):
+        raise HTTPException(403, "The cell shop writes this note")
+    r.shop_note = (getattr(body, "shop_note", None) or "").strip() or None
+    _sync_cell_remarks(db, r)
+
+
 def _write_plant_reason(db: Session, element_nr: str | None, element_id: int | None, reason: str | None) -> None:
     if not reason:
         return
@@ -2267,6 +2355,7 @@ def _cell_summary(db: Session, r: WfCellRequest, conf: dict | None = None) -> di
         "reason": _plant_reason(db, r.element_nr, r.element_id) or r.reason,
         "urgent": r.urgent,
         "problem": r.problem,
+        "shop_note": getattr(r, "shop_note", None),
         "planned_date": _iso(r.planned_date),
         "decommission_date": _iso(r.decommission_date),
         "received_date": _iso(r.received_date),
@@ -2491,6 +2580,7 @@ def create_cell_request(body: CellCreateIn, db: Session = Depends(get_db), user:
         _event(db, "cell", r, "shutdown", user, "await_shutdown", None, {"date": day.isoformat()})
     # the cell shop hears about it from the start, even while operation still has to switch the cell off
     _notify(db, "cell", r, user, _members(db, ["cellshop"]))
+    _sync_cell_remarks(db, r)
     db.commit()
     svc.clear_cache()
     return _cell_detail(db, r, user)
@@ -2578,7 +2668,7 @@ def cell_shutdown(request_id: int, body: CellShutdownIn, db: Session = Depends(g
     return _cell_detail(db, r, user)
 
 
-class CellReceiveIn(NoteIn):
+class CellReceiveIn(ShopNoteIn):
     date: date_type
 
 
@@ -2586,6 +2676,7 @@ class CellReceiveIn(NoteIn):
 def cell_receive(request_id: int, body: CellReceiveIn, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
     r = _load_cell(db, request_id)
     _require_stage(db, user, "cell", r.status, ("await_shop",))
+    _take_shop_note(db, r, body, user)
     if r.decommission_date and body.date < r.decommission_date:
         raise HTTPException(400, f"The cell cannot arrive before it was switched off ({r.decommission_date.isoformat()})")
     if body.date > date.today():
@@ -2599,7 +2690,7 @@ def cell_receive(request_id: int, body: CellReceiveIn, db: Session = Depends(get
     return _cell_detail(db, r, user)
 
 
-class CellDecideIn(NoteIn):
+class CellDecideIn(ShopNoteIn):
     choice: str = Field(pattern="^(keep|disassemble|relocate)$")
     electrolyzer: str | None = None
     position: str | None = None
@@ -2613,6 +2704,7 @@ def cell_decide(request_id: int, body: CellDecideIn, db: Session = Depends(get_d
 
     r = _load_cell(db, request_id)
     _require_stage(db, user, "cell", r.status, ("await_shop", "in_shop"))
+    _take_shop_note(db, r, body, user)
     note = (body.note or "").strip() or None
     svc.clear_cache()
     data: dict[str, Any] = {"choice": body.choice}
@@ -2645,7 +2737,7 @@ def cell_decide(request_id: int, body: CellDecideIn, db: Session = Depends(get_d
     return _cell_detail(db, r, user)
 
 
-class CellDismantleIn(NoteIn):
+class CellDismantleIn(ShopNoteIn):
     date: date_type
 
 
@@ -2655,6 +2747,7 @@ def cell_dismantle(request_id: int, body: CellDismantleIn, db: Session = Depends
     r = _load_cell(db, request_id)
     if "dismantle" not in _cell_actions(db, r, user):
         raise HTTPException(403, "C-90 confirms the dismantling")
+    _take_shop_note(db, r, body, user)
     svc.clear_cache()
     try:
         svc.advance_stage(db, r.element_nr, (body.note or "").strip() or None, _display(user), body.date, by_request=True)
@@ -2673,7 +2766,7 @@ def cell_dismantle(request_id: int, body: CellDismantleIn, db: Session = Depends
     return _cell_detail(db, r, user)
 
 
-class CellInstallIn(NoteIn):
+class CellInstallIn(ShopNoteIn):
     electrolyzer: str = Field(min_length=1)
     position: str = Field(min_length=1)
     date: date_type | None = None
@@ -2687,6 +2780,7 @@ def cell_install(request_id: int, body: CellInstallIn, db: Session = Depends(get
     r = _load_cell(db, request_id)
     if "install" not in _cell_actions(db, r, user):
         raise HTTPException(403, "C-90 puts this cell back in a position")
+    _take_shop_note(db, r, body, user)
     note = (body.note or "").strip() or None
     svc.clear_cache()
     moved = relocate_element(
@@ -2720,6 +2814,21 @@ def cell_numbering_review(request_id: int, body: CellReviewIn, db: Session = Dep
     note = body.note.strip()
     r.last_note = note
     _cell_move(db, r, "completed", "review", user, note, {"kind": "numbering"}, also=("operation",))
+    db.commit()
+    return _cell_detail(db, r, user)
+
+
+@router.post("/cell/{request_id}/shop-note")
+def cell_shop_note(request_id: int, body: NoteIn, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
+    """The cell shop explanation is stored on the request and on the element remarks."""
+    r = _load_cell(db, request_id)
+    if r.status in CLOSED or (getattr(r, "request_kind", None) or "removal") == "numbering":
+        raise HTTPException(409, "This request is not waiting for a cell-shop note")
+    if user.role != "admin" and not _shop_approver(_groups(db, user)):
+        raise HTTPException(403, "The cell shop writes this note")
+    r.shop_note = (body.note or "").strip() or None
+    _sync_cell_remarks(db, r)
+    _event(db, "cell", r, "comment", user, r.status, r.shop_note, {"shop_note": True})
     db.commit()
     return _cell_detail(db, r, user)
 
@@ -4750,6 +4859,7 @@ def edit_request(
         if "problem" in data:
             rec.problem = _clip(data["problem"], 4000)
             changed["problem"] = rec.problem
+            _sync_cell_remarks(db, rec)
         if "expected_date" in data:
             rec.planned_date = _edit_date(data["expected_date"])
             changed["expected_date"] = _iso(rec.planned_date)

@@ -409,6 +409,7 @@ export interface CellRequest extends WfDeadline {
   reason: string;
   urgent: boolean;
   problem: string | null;
+  shop_note?: string | null;
   planned_date: string | null;
   decommission_date: string | null;
   received_date: string | null;

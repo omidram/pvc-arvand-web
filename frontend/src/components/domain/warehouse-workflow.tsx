@@ -337,6 +337,7 @@ export function RequestEditForm({
     onSuccess: (next) => {
       qc.setQueryData(["wf", "detail", next.flow, next.id], next);
       refreshWarehouseData(qc);
+      if (next.flow === "cell") void qc.invalidateQueries({ queryKey: ["elements"] });
     },
   });
   return (

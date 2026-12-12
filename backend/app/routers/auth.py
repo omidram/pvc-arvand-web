@@ -2,6 +2,7 @@ import time
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from .. import models, schemas
@@ -74,10 +75,28 @@ def mark_seen(db: Session, user: models.User) -> None:
     db.commit()
 
 
+def _plant_user(db: Session, username: str) -> models.User | None:
+    """The plant account for this login, ignoring capitalisation of the letters."""
+    name = (username or "").strip()
+    if not name:
+        return None
+    user = db.query(models.User).filter(models.User.username == name).first()
+    if user:
+        return user
+    normalized = ad.normalize_username(name)
+    if normalized and normalized != name:
+        user = db.query(models.User).filter(models.User.username == normalized).first()
+        if user:
+            return user
+    folded = name.casefold()
+    rows = db.query(models.User).filter(func.lower(models.User.username) == folded).all()
+    if len(rows) == 1:
+        return rows[0]
+    return None
+
+
 def _local_login(db: Session, username: str, password: str) -> models.User | None:
-    user = db.query(models.User).filter(models.User.username == username).first()
-    if not user:
-        user = db.query(models.User).filter(models.User.username == ad.normalize_username(username)).first()
+    user = _plant_user(db, username)
     if not user or not user.is_active or not verify_password(password, user.password_hash):
         return None
     return user
@@ -88,10 +107,17 @@ def _ua(request: Request) -> str | None:
 
 
 def _named(db: Session, username: str) -> models.User | None:
-    user = db.query(models.User).filter(models.User.username == username).first()
-    if not user:
-        user = db.query(models.User).filter(models.User.username == ad.normalize_username(username)).first()
-    return user
+    return _plant_user(db, username)
+
+
+def _has_plant_account(db: Session, username: str) -> bool:
+    """True when any plant user matches, even if the capital letters differ."""
+    if _plant_user(db, username) is not None:
+        return True
+    name = (username or "").strip()
+    if not name:
+        return False
+    return db.query(models.User.id).filter(func.lower(models.User.username) == name.casefold()).first() is not None
 
 
 def _demo_response(identity: dict, request: Request) -> schemas.TokenResponse:
@@ -122,7 +148,7 @@ def _demo_response(identity: dict, request: Request) -> schemas.TokenResponse:
 
 def _extra_demo(db: Session, username: str, password: str, request: Request) -> schemas.TokenResponse | None:
     """A user created inside the demo database, with no plant account of the same name."""
-    if _named(db, username):
+    if _has_plant_account(db, username):
         return None
     found = demo_authenticate(username, password)
     if not found:
@@ -140,7 +166,8 @@ def login(payload: schemas.LoginRequest, request: Request, db: Session = Depends
     username = (payload.username or "").strip()
     ip = audit.parse_client_ip(request)
     ua = _ua(request)
-    if is_demo_username(username):
+    # A plant account wins over the demo copy. A different capital letter is still that person.
+    if is_demo_username(username) and not _has_plant_account(db, username):
         found = demo_authenticate(username, payload.password)
         if not found:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username or password")

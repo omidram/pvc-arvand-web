@@ -7396,6 +7396,8 @@ html[data-theme="dark"] .sd-total-row td { background: #1e293b; }
 .cr-box .wf-btn { margin-inline-start: auto; text-decoration: none; }
 .cr-toolbar { display: flex; gap: 1rem; margin: 0.25rem 0 0.4rem; }
 .cr-decide { display: flex; flex-direction: column; gap: 0.4rem; }
+.cr-shop-note { display: flex; flex-direction: column; gap: 0.4rem; }
+.cr-shop-note textarea { min-height: 5.5rem; width: 100%; resize: vertical; }
 .cr-talk { display: flex; flex-direction: column; gap: 0.35rem; }
 .cr-msg .wh-tl-title { color: #1e3a8a; }
 html[data-theme="dark"] .cr-form { background: #1c1917; border-color: #9a3412; }

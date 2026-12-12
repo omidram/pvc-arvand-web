@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ArrowRightLeft, Ban, ClipboardList, Hammer, Hash, Inbox, MessageSquare, Paperclip, Power, Send, Truck, Warehouse } from "lucide-react";
@@ -550,6 +550,9 @@ function CellActions({ d, t }: { d: CellRequestDetail; t: T }) {
   const [position, setPosition] = useState("");
   const [relocating, setRelocating] = useState(false);
   const [deleteHint, setDeleteHint] = useState("");
+  const [shopNote, setShopNote] = useState(d.shop_note || "");
+  useEffect(() => { setShopNote(d.shop_note || ""); }, [d.id, d.shop_note]);
+  const shopStep = ["receive", "decide", "dismantle", "install"].some((action) => acts.includes(action));
 
   const run = useMutation({
     mutationFn: ({ action, body }: { action: string; body: Record<string, unknown> }) => workflowApi.cellStep(d.id, action, body),
@@ -567,7 +570,12 @@ function CellActions({ d, t }: { d: CellRequestDetail; t: T }) {
       void qc.invalidateQueries({ queryKey: ["wf", "cell", "detail", d.id] });
     },
   });
-  const go = (action: string, body: Record<string, unknown> = {}) => run.mutate({ action, body: { note: note.trim() || undefined, ...body } });
+  const go = (action: string, body: Record<string, unknown> = {}) => {
+    const keepsNote = action === "receive" || action === "decide" || action === "dismantle" || action === "install";
+    const carry = keepsNote && shopNote.trim() !== (d.shop_note || "").trim() ? { shop_note: shopNote } : {};
+    run.mutate({ action, body: { note: note.trim() || undefined, ...carry, ...body } });
+  };
+  const saveShop = () => run.mutate({ action: "shop-note", body: { note: shopNote } });
   const needsReason = isAdmin || acts.includes("edit");
   function askDelete() {
     if (needsReason && !note.trim()) {
@@ -589,6 +597,15 @@ function CellActions({ d, t }: { d: CellRequestDetail; t: T }) {
         <section className="wf-actions">
           <h4>{t("wf.yourStep")}</h4>
           {acts.includes("edit") ? <RequestEditForm d={d} t={t} /> : null}
+          {shopStep ? (
+            <div className="cr-shop-note">
+              <label>
+                {t("cellReq.shopNote")}
+                <textarea value={shopNote} rows={4} maxLength={4000} placeholder={t("cellReq.shopNoteHint")} onChange={(event) => setShopNote(event.target.value)} />
+              </label>
+              <button type="button" className="wf-btn" disabled={run.isPending || shopNote.trim() === (d.shop_note || "").trim()} onClick={saveShop}>{t("cellReq.shopNoteSave")}</button>
+            </div>
+          ) : null}
           {acts.includes("shutdown") || acts.includes("receive") ? (
             <div className="wh-form-inline wf-inline-plain">
               <label>

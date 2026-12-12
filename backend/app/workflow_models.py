@@ -143,6 +143,7 @@ class WfCellRequest(Base):
     reason: Mapped[str] = mapped_column(String(800))
     urgent: Mapped[bool] = mapped_column(default=False)
     problem: Mapped[str | None] = mapped_column(Text)
+    shop_note: Mapped[str | None] = mapped_column(Text)  # cell shop explanation, mirrored into Element.remarks
     planned_date: Mapped[date | None] = mapped_column(Date)
     decommission_date: Mapped[date | None] = mapped_column(Date, index=True)
     received_date: Mapped[date | None] = mapped_column(Date)
