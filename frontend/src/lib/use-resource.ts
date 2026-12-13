@@ -28,6 +28,8 @@ export function useCrudResource<TRead, TWrite = Partial<TRead>>(
     if (["electrode-segregations", "elements", "anodes", "cathodes", "membranes", "inspections"].includes(queryKey)) {
       refreshWarehouseData(queryClient);
     }
+    if (queryKey === "bluestar-pieces") queryClient.invalidateQueries({ queryKey: ["elements"] });
+    if (queryKey === "elements") queryClient.invalidateQueries({ queryKey: ["bluestar-pieces"] });
     return refresh;
   }
 

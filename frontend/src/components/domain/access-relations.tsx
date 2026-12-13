@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
+import { isBluestarElectrolyzer } from "@/lib/plant-topology";
 import { AccessSubform } from "@/components/layout/access-form";
 import { SubResourcePanel } from "@/components/domain/sub-resource-panel";
 import { DataTable, type Column } from "@/components/ui/data-table";
@@ -174,6 +175,13 @@ export function ElementRelations({ row }: { row: Element }) {
   return (
     <>
       <RelatedLinks anodeNr={row.anode_nr} cathodeNr={row.cathode_nr} membraneNr={row.membrane_nr} />
+      {isBluestarElectrolyzer(row.electrolyzer) ? (
+        <p className="mb-2">
+          <Link href={`/elements/bluestar?element_id=${row.id}`} className="access-menu-btn !w-auto px-3">
+            {t("menus.bluestarElements")}
+          </Link>
+        </p>
+      ) : null}
       <AccessSubform caption={t("access.relatedHistory")}>
         <DataTable
           columns={historyCols}

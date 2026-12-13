@@ -610,6 +610,26 @@ class ElementRead(ElementBase):
     status: str | None = None
 
 
+class BluestarPieceBase(ORMModel):
+    piece_nr: str
+    electrolyzer: str
+    position: str | None = None
+    assembly_date: date | None = None
+    commissioning_date: date | None = None
+    decommissioning_date: date | None = None
+    disassembly_date: date | None = None
+    decommission_reason: str | None = None
+    piece_info: str | None = None
+    remarks: str | None = None
+
+
+class BluestarPieceRead(BluestarPieceBase):
+    id: int
+    element_id: int | None = None
+    computed_dol_days: int | None = None
+    status: str | None = None
+
+
 class InspectionReportBase(ORMModel):
     element_nr: str | None = None
     inspection_reason: str | None = None

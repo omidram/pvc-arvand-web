@@ -680,6 +680,107 @@ def cartable(db: Session = Depends(get_db), user: models.User = Depends(get_curr
     return _cartable(db, user)
 
 
+_MINE_MODELS = {
+    "cell": WfCellRequest,
+    "inspection": WfInspectionRequest,
+    "assemble": WfAssembleRequest,
+    "purchase": WfPurchase,
+    "coating": WfCoatingBatch,
+    "workorder": WfWorkOrder,
+}
+
+
+def _mine_span(span: str, today: date) -> tuple[date, date]:
+    """Today, the Iranian week (Saturday through today), or the current Shamsi month."""
+    from ..plant_import import gregorian_to_jalali, jalali_to_gregorian
+
+    if span == "week":
+        return today - timedelta(days=(today.weekday() - 5) % 7), today
+    if span == "month":
+        year, month, _day = gregorian_to_jalali(today.year, today.month, today.day)
+        return jalali_to_gregorian(year, month, 1), today
+    return today, today
+
+
+def _mine_subject(row: Any, data: dict | None) -> dict:
+    data = data if isinstance(data, dict) else {}
+    code = getattr(row, "code", None) if row is not None else None
+    if not code:
+        codes = data.get("codes")
+        if isinstance(codes, list) and codes:
+            code = ", ".join(str(item) for item in codes[:3])
+        elif data.get("cell"):
+            code = str(data.get("cell"))
+    element_nr = getattr(row, "element_nr", None) if row is not None else None
+    if not element_nr:
+        element_nr = data.get("element_nr") or data.get("serial")
+    return {
+        "code": code,
+        "element_nr": element_nr,
+        "electrolyzer": getattr(row, "electrolyzer", None) if row is not None else None,
+        "position": getattr(row, "position", None) if row is not None else None,
+        "request_kind": getattr(row, "request_kind", None) if row is not None else data.get("kind"),
+    }
+
+
+@router.get("/cartable/mine")
+def cartable_mine(
+    span: str = Query(default="day"),
+    db: Session = Depends(get_db),
+    user: models.User = Depends(get_current_user),
+):
+    """What this person already did. The waiting list drops a row after they act; this one stays."""
+    if span not in {"day", "week", "month"}:
+        span = "day"
+    start, end = _mine_span(span, date.today())
+    start_at = datetime.combine(start, datetime.min.time())
+    end_at = datetime.combine(end + timedelta(days=1), datetime.min.time())
+    events = (
+        db.query(WfEvent)
+        .filter(WfEvent.actor_id == user.id, WfEvent.created_at >= start_at, WfEvent.created_at < end_at)
+        .order_by(WfEvent.created_at.desc(), WfEvent.id.desc())
+        .limit(400)
+        .all()
+    )
+    ids: dict[str, set[int]] = {}
+    for event in events:
+        ids.setdefault(event.flow, set()).add(event.record_id)
+    found: dict[tuple[str, int], Any] = {}
+    for flow, keys in ids.items():
+        model = _MINE_MODELS.get(flow)
+        if model is None or not keys:
+            continue
+        for row in db.query(model).filter(model.id.in_(keys)).all():
+            found[(flow, row.id)] = row
+    decommission_ids: set[int] = set()
+    rows = []
+    for event in events:
+        record = found.get((event.flow, event.record_id))
+        subject = _mine_subject(record, event.data if isinstance(event.data, dict) else None)
+        if event.flow == "cell" and event.action in {"created", "shutdown"} and subject.get("request_kind") != "numbering":
+            decommission_ids.add(event.record_id)
+        when = event.created_at.isoformat(sep=" ", timespec="minutes") if event.created_at else None
+        rows.append(
+            {
+                "id": event.id,
+                "at": when,
+                "flow": event.flow,
+                "record_id": event.record_id,
+                "action": event.action,
+                "note": (event.note or "")[:240] or None,
+                **subject,
+            }
+        )
+    return {
+        "span": span,
+        "date_from": start.isoformat(),
+        "date_to": end.isoformat(),
+        "decommissions": len(decommission_ids),
+        "steps": len(rows),
+        "rows": rows,
+    }
+
+
 def _element_brief(el: models.Element) -> dict:
     return {
         "id": el.id,

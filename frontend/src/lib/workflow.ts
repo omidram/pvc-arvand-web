@@ -502,6 +502,29 @@ export interface CartablePoolSnap {
   recoated_preview: AssemblyPoolRow[];
 }
 
+export interface CartableMineRow {
+  id: number;
+  at: string | null;
+  flow: WfFlow;
+  record_id: number;
+  action: string;
+  note: string | null;
+  code: string | null;
+  element_nr: string | null;
+  electrolyzer: string | null;
+  position: string | null;
+  request_kind: string | null;
+}
+
+export interface CartableMine {
+  span: "day" | "week" | "month";
+  date_from: string;
+  date_to: string;
+  decommissions: number;
+  steps: number;
+  rows: CartableMineRow[];
+}
+
 export interface CartableDesk {
   groups: WfGroup[];
   edit_groups: WfGroup[];
@@ -522,6 +545,8 @@ export const workflowApi = {
     (await apiClient.post("/workflow/notifications/read", body)).data,
   cartable: async (): Promise<WfSummary[]> => (await apiClient.get("/workflow/cartable")).data,
   cartableDesk: async (): Promise<CartableDesk> => (await apiClient.get("/workflow/cartable/desk")).data,
+  cartableMine: async (span: "day" | "week" | "month"): Promise<CartableMine> =>
+    (await apiClient.get("/workflow/cartable/mine", { params: { span } })).data,
   list: async (flow: WfFlow, params?: { status?: string; open_only?: boolean; q?: string }): Promise<WfSummary[]> =>
     (await apiClient.get(`/workflow/${flow}`, { params })).data,
   get: async (flow: WfFlow, id: number): Promise<WfDetail> => (await apiClient.get(`/workflow/${flow}/${id}`)).data,

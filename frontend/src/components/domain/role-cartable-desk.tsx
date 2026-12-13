@@ -28,12 +28,13 @@ import { matchesCartableQuery, summaryColumns } from "@/components/domain/wareho
 import { DataTable } from "@/components/ui/data-table";
 import { ErrorState, LoadingState } from "@/components/ui/spinner";
 import { useI18n } from "@/lib/i18n/context";
-import { formatDate } from "@/lib/utils";
+import { formatDate, formatDateTime } from "@/lib/utils";
 import {
   CARTABLE_MS,
   workflowApi,
   type CartableDesk,
   type CartableElementBrief,
+  type CartableMineRow,
   type CartablePoolSnap,
   type WfFlow,
   type WfGroup,
@@ -510,6 +511,81 @@ function GroupSnapshot({
   return null;
 }
 
+const MINE_FLOWS = new Set<WfFlow>(["coating", "purchase", "cell", "inspection", "assemble", "workorder"]);
+
+function actionText(t: (key: string) => string, action: string) {
+  const key = `wf.mine.act.${action}`;
+  const label = t(key);
+  return label === key ? action : label;
+}
+
+function CartableMine({ onOpen }: { onOpen: (flow: WfFlow, id: number) => void }) {
+  const { t } = useI18n();
+  const [span, setSpan] = useState<"day" | "week" | "month">("day");
+  const [q, setQ] = useState("");
+  const mine = useQuery({
+    queryKey: ["wf", "cartable-mine", span],
+    queryFn: () => workflowApi.cartableMine(span),
+    refetchInterval: CARTABLE_MS,
+  });
+  const needle = q.trim().toLowerCase();
+  const rows = (mine.data?.rows ?? []).filter((row) => {
+    if (!needle) return true;
+    return [row.element_nr, row.electrolyzer, row.position, row.code, row.action, row.note]
+      .join(" ")
+      .toLowerCase()
+      .includes(needle);
+  });
+  return (
+    <section className="rcd-table-card">
+      <div className="rcd-card-head">
+        <div>
+          <p className="rcd-eyebrow">{t("wf.mine.title")}</p>
+          <h3>
+            {t("wf.mine.decommissions")}: {mine.data?.decommissions ?? 0}
+            <span className="rcd-count-pill">{t("wf.mine.steps")}: {mine.data?.steps ?? 0}</span>
+          </h3>
+          <p className="wh-subdesc">{t("wf.mine.hint")}</p>
+        </div>
+        <nav className="rcd-tabs" aria-label={t("wf.mine.title")}>
+          {(["day", "week", "month"] as const).map((key) => (
+            <button key={key} type="button" className={span === key ? "is-active" : ""} onClick={() => setSpan(key)}>
+              {t(`wf.mine.${key}`)}
+            </button>
+          ))}
+        </nav>
+        <label className="rcd-search">
+          <Search size={14} aria-hidden />
+          <input value={q} onChange={(event) => setQ(event.target.value)} placeholder={t("wf.mine.search")} />
+        </label>
+      </div>
+      {mine.isError ? <ErrorState message={(mine.error as Error).message} /> : null}
+      <DataTable
+        columns={[
+          { key: "at", header: t("fields.date"), render: (row: CartableMineRow) => formatDateTime(row.at) },
+          { key: "element_nr", header: t("fields.elementNr") },
+          {
+            key: "electrolyzer",
+            header: t("fields.electrolyzer"),
+            render: (row: CartableMineRow) => [row.electrolyzer, row.position].filter(Boolean).join("-") || "—",
+          },
+          { key: "action", header: t("logs.action"), render: (row: CartableMineRow) => actionText(t, row.action) },
+          { key: "code", header: t("fields.code") },
+          { key: "note", header: t("fields.remarks") },
+        ]}
+        data={rows}
+        keyField="id"
+        isLoading={mine.isLoading}
+        onRowClick={(row) => {
+          if (MINE_FLOWS.has(row.flow)) onOpen(row.flow, row.record_id);
+        }}
+        emptyTitle={t("wf.mine.empty")}
+        maxHeight="min(36vh, 360px)"
+      />
+    </section>
+  );
+}
+
 export function RoleCartableDesk({ onOpen }: { onOpen: (flow: WfFlow, id: number) => void }) {
   const { t } = useI18n();
   const router = useRouter();
@@ -640,6 +716,8 @@ export function RoleCartableDesk({ onOpen }: { onOpen: (flow: WfFlow, id: number
           {t("wf.sla.lateCount", { n: late })}
         </div>
       ) : null}
+
+      <CartableMine onOpen={onOpen} />
 
       <section className="rcd-table-card" ref={listRef}>
         <div className="rcd-card-head">

@@ -204,7 +204,7 @@ _L2: dict[int, str] = {
     57: "27B032", 58: "29B036", 59: "27B036", 60: "29B037", 61: "27B058", 62: "27B056", 63: "27B057", 64: "27B055",
     65: "27B054", 66: "27B052", 67: "27B053", 68: "27B050", 69: "27B051", 70: "27B049", 71: "27B037", 72: "27B012",
     73: "27B024", 74: "27B022", 75: "27B023", 76: "27B021", 77: "27B020", 78: "27B019", 79: "27B018", 80: "27B017",
-    81: "29B064", 82: "55A046", 83: "55A047", 84: "27B016", 85: "27B015", 86: "27B025", 87: "27B001", 88: "27B003",
+    81: "29B064", 82: "55C1", 83: "55A2", 84: "27B016", 85: "27B015", 86: "27B025", 87: "27B001", 88: "27B003",
     89: "27B002", 90: "27B004", 91: "27B005", 92: "27B006", 93: "27B007", 94: "27B008", 95: "27B009", 96: "27B010",
     97: "27B011", 98: "55A048", 99: "55A049", 100: "55A050", 101: "55A051", 102: "55A052", 103: "55A053", 104: "55A054",
     105: "55A055", 106: "27B039", 107: "27B038", 108: "27B041", 109: "27B040", 110: "27B042", 111: "27B043", 112: "27B044",
@@ -214,10 +214,14 @@ _L2: dict[int, str] = {
     137: "29B042", 138: "29B040", 139: "29B041", 140: "29B039", 141: "29B038", 142: "29B024", 143: "29B026", 144: "29B025",
     145: "29B027", 146: "29B029", 147: "29B028", 148: "29B031", 149: "29B030", 150: "29B032", 151: "29B033", 152: "29B034",
     153: "29B035", 154: "55A067", 155: "55A068", 156: "55A069", 157: "55A070", 158: "55A071", 159: "55A072", 160: "55A073",
-    161: "55A074", 162: "55A075", 163: "55A076", 164: "55A077", 165: "55A078",
+    161: "55A074", 162: "55A075", 163: "55A076", 164: "55A077", 165: "55C2",
 }
 
-_L2_FAMILY = re.compile(r"^(55A|27B|29B)(\d+)$")
+# Numbers the previous L2 sheet used on positions the new list replaced.
+# A cell still showing one of these is the sheet, not a hand edit.
+_L2_REPLACED = {82: "55A046", 83: "55A047", 165: "55A078"}
+
+_L2_FAMILY = re.compile(r"^(55A|55C|27B|29B)(\d+)$")
 
 
 def element_number(raw: str) -> str:
@@ -232,11 +236,18 @@ def element_number(raw: str) -> str:
 
 
 def l2_element_number(raw: str) -> str:
+    """Pad 55A021 to 55A021. A one-digit end piece (55C1, 55A2, 55C2) stays short.
+
+    Padding 55A2 would turn it into 55A002, which is already position 2.
+    """
     text = "".join(str(raw or "").split()).upper()
     match = _L2_FAMILY.match(text)
     if not match:
         return text
-    return f"{match.group(1)}{int(match.group(2)):03d}"
+    family, digits = match.group(1), match.group(2)
+    if len(digits) == 1:
+        return f"{family}{int(digits)}"
+    return f"{family}{int(digits):03d}"
 
 
 def sheet_rows() -> list[tuple[int, str]]:
@@ -408,7 +419,8 @@ def realign_l2_sheet(db: Session, *, day: date | None = None) -> int:
         current_key = compact_nr(current.element_nr)
         if current_key == key:
             continue
-        if current_key != m2_by_pos.get(pos):
+        replaced = compact_nr(_L2_REPLACED.get(pos, ""))
+        if current_key != m2_by_pos.get(pos) and current_key != replaced:
             continue
         if key in open_numbers:
             continue

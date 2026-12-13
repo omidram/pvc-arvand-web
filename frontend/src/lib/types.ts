@@ -214,6 +214,40 @@ export interface Element {
   status: "active" | "disassembled" | "decommissioned" | "planned" | null;
 }
 
+export interface BluestarPiece {
+  id: number;
+  piece_nr: string;
+  electrolyzer: string;
+  position: string | null;
+  assembly_date: string | null;
+  commissioning_date: string | null;
+  decommissioning_date: string | null;
+  disassembly_date: string | null;
+  decommission_reason: string | null;
+  piece_info: string | null;
+  remarks: string | null;
+  element_id: number | null;
+  computed_dol_days: number | null;
+  status: "active" | "disassembled" | "decommissioned" | "planned" | null;
+}
+
+export interface BluestarVoltage {
+  date: string | null;
+  time: string | null;
+  voltage: number | null;
+  standardized_voltage: number | null;
+}
+
+export interface BluestarRelations {
+  element: {
+    id: number;
+    element_nr: string | null;
+    electrolyzer: string | null;
+    position: string | null;
+  } | null;
+  voltages: BluestarVoltage[];
+}
+
 export interface InspectionReport {
   id: number;
   element_nr: string | null;

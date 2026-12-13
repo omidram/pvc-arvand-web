@@ -808,6 +808,9 @@ def create_element(payload: schemas.ElementBase, db: Session = Depends(get_db), 
     _sync_saved_element(db, obj)
     db.flush()
     cell_on_element_saved(db, obj, user, had_decommission=False, had_disassembly=False)
+    from ..bluestar_pieces import mirror_element_to_piece
+
+    mirror_element_to_piece(db, obj)
     db.commit()
     db.refresh(obj)
     return _enrich_db(db, obj)
@@ -834,6 +837,9 @@ def update_element(item_id: int, payload: schemas.ElementBase, db: Session = Dep
     _reject_occupied_cell(db, obj)
     _sync_saved_element(db, obj)
     cell_on_element_saved(db, obj, user, had_decommission, had_disassembly)
+    from ..bluestar_pieces import mirror_element_to_piece
+
+    mirror_element_to_piece(db, obj)
     db.commit()
     db.refresh(obj)
     return _enrich_db(db, obj)
@@ -849,6 +855,9 @@ def delete_element(item_id: int, db: Session = Depends(get_db)):
     held = element_delete_blocked(db, obj.element_nr)
     if held:
         raise HTTPException(status_code=409, detail=held)
+    from ..bluestar_pieces import detach_element
+
+    detach_element(db, obj.id)
     db.delete(obj)
     db.commit()
     return None

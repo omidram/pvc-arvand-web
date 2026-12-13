@@ -292,6 +292,12 @@ type RelationInstall = {
 export const inspectionReasonsApi = resource<T.InspectionReason>("/inspection-reasons");
 export const inspectionFindingsApi = resource<T.InspectionFinding>("/inspection-findings");
 
+export const bluestarPiecesApi = {
+  ...resource<T.BluestarPiece>("/bluestar-pieces"),
+  relations: async (id: number): Promise<T.BluestarRelations> =>
+    (await apiClient.get(`/bluestar-pieces/${id}/relations`)).data,
+};
+
 export const elementsApi = {
   ...resource<T.Element>("/elements"),
   freePositions: async (

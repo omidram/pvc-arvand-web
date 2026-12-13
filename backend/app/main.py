@@ -24,6 +24,7 @@ from .routers import (
     group_overview as group_overview_router_module,
     auth as auth_router_module,
     backup as backup_router_module,
+    bluestar as bluestar_router_module,
     components,
     config as config_router,
     data_transfer,
@@ -863,10 +864,13 @@ def _start_schedulers() -> None:
     db = SessionLocal()
     try:
         added = install_m2_sheet(db)
+        from .bluestar_pieces import ensure_bluestar_pieces
+
+        linked = ensure_bluestar_pieces(db)
         if db.new or db.dirty or db.deleted:
             db.commit()
-            if added:
-                logging.getLogger("uvicorn.error").info("Installed %s cells from the L2/M2 sheet", added)
+            if added or linked:
+                logging.getLogger("uvicorn.error").info("Installed %s L2/M2 cells and linked %s Blue Star pieces", added, linked)
     except Exception:
         db.rollback()
         logging.getLogger("uvicorn.error").exception("M2 sheet install failed")
@@ -1031,6 +1035,7 @@ _api(
 _api(elements.inspection_reasons_router, dependencies=_perm("settings"))
 _api(elements.inspection_findings_router, dependencies=_perm("settings"))
 _api(elements.cell_components_router, dependencies=_perm("elements"))
+_api(bluestar_router_module.router, dependencies=_perm("elements"))
 _api(
     relations_router_module.router,
     dependencies=[

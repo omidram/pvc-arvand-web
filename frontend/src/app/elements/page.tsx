@@ -64,7 +64,7 @@ export default function ElementAdministrationMenu() {
       {/* Isolated bottom row, set apart from the main grid — matches the large
           vertical gap before these two buttons in the original Access form. */}
       <div className="access-admin-grid mt-10">
-        <span />
+        <AccessBtn href="/elements/bluestar">{t("menus.bluestarElements")}</AccessBtn>
         <span />
         <span />
         <AccessBtn href="/statistics?form=dol">{t("menus.membraneStatistics")}</AccessBtn>

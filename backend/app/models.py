@@ -474,6 +474,28 @@ class Element(Base):
     remarks: Mapped[str | None] = mapped_column(Text)
 
 
+class BluestarPiece(Base):
+    """One Blue Star piece on L2 or M2. Assembly Data stays linked by element_id.
+
+    The piece number is the cell's element number. Dates, DOL and status follow
+    the same rules as an assembly row. Piece info is only stored here.
+    """
+
+    __tablename__ = "bluestar_pieces"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    piece_nr: Mapped[str] = mapped_column(String(50), index=True)
+    electrolyzer: Mapped[str] = mapped_column(String(50), index=True)
+    position: Mapped[str | None] = mapped_column(String(20))
+    assembly_date: Mapped[date | None] = mapped_column(Date)
+    commissioning_date: Mapped[date | None] = mapped_column(Date)
+    decommissioning_date: Mapped[date | None] = mapped_column(Date)
+    disassembly_date: Mapped[date | None] = mapped_column(Date)
+    decommission_reason: Mapped[str | None] = mapped_column(String(200))
+    piece_info: Mapped[str | None] = mapped_column(Text)
+    remarks: Mapped[str | None] = mapped_column(Text)
+    element_id: Mapped[int | None] = mapped_column(Integer, index=True)
+
+
 class InspectionReport(Base):
     __tablename__ = "inspection_reports"  # was: tblInspektionsbericht
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
