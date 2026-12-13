@@ -895,6 +895,7 @@ class IntegritySelection(BaseModel):
     duplicate_ids: list[int] = Field(default_factory=list)
     close_ids: list[int] = Field(default_factory=list)
     pad_ids: list[int] = Field(default_factory=list)
+    delete_ids: list[int] = Field(default_factory=list)
 
 
 @router.post("/integrity/repair")

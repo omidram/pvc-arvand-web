@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { ErrorState } from "@/components/ui/spinner";
+import { appConfirm } from "@/lib/dialog";
 import { formatDate, sameNr } from "@/lib/utils";
 import { workflowApi, type AssemblyPoolRow } from "@/lib/workflow";
 import { useI18n } from "@/lib/i18n/context";
@@ -383,17 +384,74 @@ function placeLabel(row: { element_nr: string | null; electrolyzer: string | nul
   return `${row.element_nr || "—"} · ${cell}`;
 }
 
+type RelationRow = {
+  id: number;
+  element_nr: string | null;
+  electrolyzer: string | null;
+  position: string | null;
+  group_nr?: string | null;
+  anode_nr?: string | null;
+  cathode_nr?: string | null;
+  membrane_nr?: string | null;
+  membrane_type?: string | null;
+  assembly_date?: string | null;
+  commissioning_date?: string | null;
+  decommissioning_date?: string | null;
+  disassembly_date?: string | null;
+  remarks?: string | null;
+};
+
 function PlaceLink({
   row,
   onOpen,
 }: {
-  row: { id: number; element_nr: string | null; electrolyzer: string | null; position: string | null };
+  row: RelationRow;
   onOpen: (elementNr: string, rowId: number | null) => void;
 }) {
   return (
     <button type="button" className="underline" onClick={() => row.element_nr && onOpen(row.element_nr, row.id)}>
       {placeLabel(row)}
     </button>
+  );
+}
+
+function RecordCard({
+  row,
+  onOpen,
+  checked,
+  onCheck,
+}: {
+  row: RelationRow;
+  onOpen: (elementNr: string, rowId: number | null) => void;
+  checked?: boolean;
+  onCheck?: (on: boolean) => void;
+}) {
+  const { t } = useI18n();
+  const fact = (label: string, value: string | null | undefined, date = false) => (
+    <>
+      <dt>{label}</dt>
+      <dd>{value ? (date ? formatDate(value) : value) : "—"}</dd>
+    </>
+  );
+  return (
+    <div className="rel-card">
+      {onCheck ? <input type="checkbox" checked={!!checked} onChange={(event) => onCheck(event.target.checked)} /> : null}
+      <div>
+        <PlaceLink row={row} onOpen={onOpen} />
+        <dl className="rel-facts">
+          {fact(t("fields.groupNr"), row.group_nr)}
+          {fact(t("fields.anodeNr"), row.anode_nr)}
+          {fact(t("fields.cathodeNr"), row.cathode_nr)}
+          {fact(t("fields.membraneNr"), row.membrane_nr)}
+          {fact(t("fields.membraneType"), row.membrane_type)}
+          {fact(t("fields.assemblyDate"), row.assembly_date, true)}
+          {fact(t("fields.commissioningDate"), row.commissioning_date, true)}
+          {fact(t("fields.decommissioningDate"), row.decommissioning_date, true)}
+          {fact(t("fields.disassemblyDate"), row.disassembly_date, true)}
+        </dl>
+        {row.remarks ? <p className="rel-note">{row.remarks}</p> : null}
+      </div>
+    </div>
   );
 }
 
@@ -419,19 +477,18 @@ function RelationsModal({
     Object.entries(picked)
       .filter(([key, on]) => on && key.startsWith(prefix))
       .map(([key]) => Number(key.slice(prefix.length)));
-  const duplicateIds = chosen("dup:");
-  const closeIds = chosen("close:");
+  const deleteIds = chosen("del:");
   const padIds = chosen("pad:");
-  const selectedCount = duplicateIds.length + closeIds.length + padIds.length;
+  const selectedCount = deleteIds.length + padIds.length;
   const repair = useMutation({
-    mutationFn: (body: { duplicate_ids: number[]; close_ids: number[]; pad_ids: number[] }) => elementsApi.integrityRepair(body),
+    mutationFn: (body: { duplicate_ids: number[]; close_ids: number[]; pad_ids: number[]; delete_ids: number[] }) => elementsApi.integrityRepair(body),
     onSuccess: (data) => {
+      const skipped = (data.applied.skipped || []).join(" ");
       setFixed(
-        t("elements.relationsFixed", {
-          dup: data.applied.duplicates_removed,
-          closed: data.applied.installations_closed,
+        t("elements.relationsDeleted", {
+          n: data.applied.records_deleted ?? data.applied.duplicates_removed,
           pad: data.applied.positions_padded,
-        })
+        }) + (skipped ? ` ${skipped}` : "")
       );
       setPicked({});
       queryClient.invalidateQueries({ queryKey: ["elements"] });
@@ -464,7 +521,7 @@ function RelationsModal({
     });
 
   return (
-    <Modal open onClose={onClose} title={t("elements.relationsTitle")}>
+    <Modal open wide onClose={onClose} title={t("elements.relationsTitle")}>
       <div className="space-y-3">
         <p className="text-xs text-[var(--win-muted)]">{t("elements.relationsIntro")}</p>
         {report.isLoading ? <p className="text-sm">…</p> : null}
@@ -483,89 +540,71 @@ function RelationsModal({
         ) : null}
         {data && !fixed ? <p className="text-xs text-[var(--win-muted)]">{t("elements.relationsSelectHint")}</p> : null}
         {data && !fixed && bluestar.length ? (
-          <div className="max-h-52 space-y-1 overflow-auto text-sm">
+          <div className="rel-block">
             <p className="font-semibold">{t("elements.relationsBluestar")}</p>
             <p className="text-xs text-[var(--win-muted)]">{t("elements.relationsBluestarHint")}</p>
             {bluestar.map((group) => (
-              <p key={group.places.map((row) => row.id).join("-")}>
-                {group.places.map((row, index) => (
-                  <span key={row.id}>
-                    {index ? " · " : null}
-                    {canFix ? (
-                      <label className="me-1 inline-flex items-center gap-1">
-                        <input
-                          type="checkbox"
-                          checked={!!picked[`close:${row.id}`]}
-                          onChange={(e) => setPicked((prev) => ({ ...prev, [`close:${row.id}`]: e.target.checked }))}
-                        />
-                      </label>
-                    ) : null}
-                    <PlaceLink row={row} onOpen={onOpen} />
-                  </span>
+              <div key={group.places.map((row) => row.id).join("-")} className="rel-group">
+                {group.places.map((row) => (
+                  <RecordCard
+                    key={row.id}
+                    row={row}
+                    onOpen={onOpen}
+                    checked={!!picked[`del:${row.id}`]}
+                    onCheck={canFix ? (on) => setPicked((prev) => ({ ...prev, [`del:${row.id}`]: on })) : undefined}
+                  />
                 ))}
-              </p>
+              </div>
             ))}
           </div>
         ) : null}
         {data && !fixed && openElsewhere.length ? (
-          <div className="max-h-52 space-y-1 overflow-auto text-sm">
+          <div className="rel-block">
             <p className="font-semibold">{t("elements.relationsOpenTwice")}</p>
             <p className="text-xs text-[var(--win-muted)]">{t("elements.relationsOpenTwiceHint")}</p>
             {openElsewhere.map((group) => (
-              <p key={group.places.map((row) => row.id).join("-")}>
-                {group.places.map((row, index) => (
-                  <span key={row.id}>
-                    {index ? " · " : null}
-                    {canFix && !supersededIds.has(row.id) ? (
-                      <label className="me-1 inline-flex items-center gap-1">
-                        <input
-                          type="checkbox"
-                          checked={!!picked[`close:${row.id}`]}
-                          onChange={(e) => setPicked((prev) => ({ ...prev, [`close:${row.id}`]: e.target.checked }))}
-                        />
-                      </label>
-                    ) : null}
-                    <PlaceLink row={row} onOpen={onOpen} />
-                  </span>
+              <div key={group.places.map((row) => row.id).join("-")} className="rel-group">
+                {group.places.map((row) => (
+                  <RecordCard
+                    key={row.id}
+                    row={row}
+                    onOpen={onOpen}
+                    checked={!!picked[`del:${row.id}`]}
+                    onCheck={canFix && !supersededIds.has(row.id) ? (on) => setPicked((prev) => ({ ...prev, [`del:${row.id}`]: on })) : undefined}
+                  />
                 ))}
-              </p>
+              </div>
             ))}
           </div>
         ) : null}
         {data && !fixed && data.duplicate_copies?.length ? (
-          <div className="max-h-40 space-y-1 overflow-auto text-sm">
+          <div className="rel-block">
             <p className="font-semibold">{t("elements.relationsCopies")}</p>
             <p className="text-xs text-[var(--win-muted)]">{t("elements.relationsCopiesHint")}</p>
             {data.duplicate_copies.map((group) => (
-              <p key={group.map((row) => row.id).join("-")}>
-                {group.map((row, index) => (
-                  <span key={row.id}>
-                    {index ? " · " : null}
-                    {canFix && index > 0 ? (
-                      <label className="me-1 inline-flex items-center gap-1">
-                        <input
-                          type="checkbox"
-                          checked={!!picked[`dup:${row.id}`]}
-                          onChange={(e) => setPicked((prev) => ({ ...prev, [`dup:${row.id}`]: e.target.checked }))}
-                        />
-                      </label>
-                    ) : null}
-                    <PlaceLink row={row} onOpen={onOpen} />
-                  </span>
+              <div key={group.map((row) => row.id).join("-")} className="rel-group">
+                {group.map((row) => (
+                  <RecordCard
+                    key={row.id}
+                    row={row}
+                    onOpen={onOpen}
+                    checked={!!picked[`del:${row.id}`]}
+                    onCheck={canFix ? (on) => setPicked((prev) => ({ ...prev, [`del:${row.id}`]: on })) : undefined}
+                  />
                 ))}
-              </p>
+              </div>
             ))}
           </div>
         ) : null}
         {data && !fixed && data.superseded_rows?.length ? (
-          <div className="max-h-64 space-y-1 overflow-auto text-sm">
+          <div className="rel-block">
             <div className="flex items-center justify-between gap-2">
               <p className="font-semibold">{t("elements.relationsUnclosed")}</p>
               {canFix ? (
                 <button
                   type="button"
                   className="text-xs underline"
-                  onClick={() => setKeys(data.superseded_rows!.map((row) => `close:${row.id}`), !data.superseded_rows!.every((row) => picked[`close:${row.id}`]))}
+                  onClick={() => setKeys(data.superseded_rows!.map((row) => `del:${row.id}`), !data.superseded_rows!.every((row) => picked[`del:${row.id}`]))}
                 >
                   {t("elements.relationsToggleList")}
                 </button>
@@ -573,43 +612,41 @@ function RelationsModal({
             </div>
             <p className="text-xs text-[var(--win-muted)]">{t("elements.relationsUnclosedHint")}</p>
             {data.superseded_rows.map((row) => (
-              <p key={row.id}>
-                {canFix ? (
-                  <label className="me-1 inline-flex items-center gap-1">
-                    <input
-                      type="checkbox"
-                      checked={!!picked[`close:${row.id}`]}
-                      onChange={(e) => setPicked((prev) => ({ ...prev, [`close:${row.id}`]: e.target.checked }))}
-                    />
-                  </label>
-                ) : null}
-                <PlaceLink row={row} onOpen={onOpen} />
-                <span className="text-[var(--win-muted)]">
-                  {" "}
-                  · {because(row.because)} · {formatDate(row.close_on)} · {t("elements.relationsReplacedBy")}{" "}
-                </span>
-                <PlaceLink row={row.replaced_by} onOpen={onOpen} />
-              </p>
+              <div key={row.id} className="rel-group">
+                <RecordCard
+                  row={row}
+                  onOpen={onOpen}
+                  checked={!!picked[`del:${row.id}`]}
+                  onCheck={canFix ? (on) => setPicked((prev) => ({ ...prev, [`del:${row.id}`]: on })) : undefined}
+                />
+                <div className="rel-because">
+                  <span>{because(row.because)}</span>
+                  <span>{formatDate(row.close_on)}</span>
+                  <span>{t("elements.relationsReplacedBy")}</span>
+                </div>
+                <RecordCard
+                  row={row.replaced_by}
+                  onOpen={onOpen}
+                  checked={!!picked[`del:${row.replaced_by.id}`]}
+                  onCheck={canFix ? (on) => setPicked((prev) => ({ ...prev, [`del:${row.replaced_by.id}`]: on })) : undefined}
+                />
+              </div>
             ))}
           </div>
         ) : null}
         {data && !fixed && data.padding_rows?.length ? (
-          <div className="max-h-40 space-y-1 overflow-auto text-sm">
+          <div className="rel-block">
             <p className="font-semibold">{t("elements.relationsPadding")}</p>
             {data.padding_rows.map((row) => (
-              <p key={row.id}>
-                {canFix ? (
-                  <label className="me-1 inline-flex items-center gap-1">
-                    <input
-                      type="checkbox"
-                      checked={!!picked[`pad:${row.id}`]}
-                      onChange={(e) => setPicked((prev) => ({ ...prev, [`pad:${row.id}`]: e.target.checked }))}
-                    />
-                  </label>
-                ) : null}
-                <PlaceLink row={row} onOpen={onOpen} />
-                <span className="text-[var(--win-muted)]"> → {row.padded}</span>
-              </p>
+              <div key={row.id} className="rel-group">
+                <RecordCard
+                  row={row}
+                  onOpen={onOpen}
+                  checked={!!picked[`pad:${row.id}`]}
+                  onCheck={canFix ? (on) => setPicked((prev) => ({ ...prev, [`pad:${row.id}`]: on })) : undefined}
+                />
+                <p className="rel-because">{row.position} → {row.padded}</p>
+              </div>
             ))}
           </div>
         ) : null}
@@ -627,9 +664,18 @@ function RelationsModal({
           {canFix ? (
             <Button
               disabled={!data || !!fixed || repair.isPending || selectedCount === 0}
-              onClick={() => repair.mutate({ duplicate_ids: duplicateIds, close_ids: closeIds, pad_ids: padIds })}
+              onClick={() => {
+                const run = () => repair.mutate({ duplicate_ids: [], close_ids: [], pad_ids: padIds, delete_ids: deleteIds });
+                if (!deleteIds.length) {
+                  run();
+                  return;
+                }
+                void appConfirm(t("elements.relationsDeleteConfirm", { n: deleteIds.length })).then((ok) => {
+                  if (ok) run();
+                });
+              }}
             >
-              {t("elements.relationsFix")} ({selectedCount})
+              {t("elements.relationsDelete")} ({selectedCount})
             </Button>
           ) : null}
         </div>

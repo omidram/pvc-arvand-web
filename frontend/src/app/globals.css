@@ -8343,6 +8343,31 @@ html[data-theme="dark"] .wo-lines-table th, html[data-theme="dark"] .wo-lines-to
   background: #ffffff;
   box-shadow: 0 4px 14px rgba(15, 39, 68, 0.06);
 }
+.dv-board > .dv-card,
+.dv-board .vg-gauge {
+  overflow: hidden;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+.dv-board > .dv-card::before,
+.dv-board .vg-gauge::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 5px;
+  background: linear-gradient(90deg, var(--dv-a, #38bdf8), var(--dv-b, #2563eb));
+}
+.dv-board > .dv-card:hover,
+.dv-board .vg-gauge:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 12px 26px rgba(15, 39, 68, 0.14);
+}
+.dv-trains { --dv-a: #38bdf8; --dv-b: #2563eb; }
+.dv-health { --dv-a: #34d399; --dv-b: #047857; }
+.dv-production { --dv-a: #84cc16; --dv-b: #0284c7; }
+.vg-danger { --dv-a: #f87171; --dv-b: #dc2626; }
+.vg-warning { --dv-a: #fbbf24; --dv-b: #d97706; }
+.vg-ok { --dv-a: #34d399; --dv-b: #047857; }
+.vg-info { --dv-a: #60a5fa; --dv-b: #2563eb; }
 .dv-card-title { font-size: 0.75rem; font-weight: 800; color: #475569; text-align: center; padding-inline: 1.5rem; }
 .dv-history-btn {
   position: absolute;
@@ -8483,6 +8508,54 @@ html[data-theme="dark"] .dv-history-chart, html[data-theme="dark"] .dv-history-c
 .dv-train-stats b { color: #0f172a; font-variant-numeric: tabular-nums; }
 .dv-train-stats .is-danger b { color: #dc2626; }
 .dv-train-stats .is-warning b { color: #d97706; }
+.dv-train-stats button, .dv-legend-item.is-button {
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  padding: 0.05rem 0.2rem;
+  border-radius: 999px;
+}
+.dv-train-stats button:disabled, .dv-legend-item.is-button:disabled { cursor: default; opacity: 0.7; }
+.dv-train-stats button.is-on, .dv-legend-item.is-button.is-on { background: #f1f5f9; box-shadow: inset 0 0 0 1px #cbd5e1; }
+.dv-alert-list {
+  align-self: stretch;
+  width: 100%;
+  max-height: 220px;
+  overflow: auto;
+  text-align: start;
+  border-top: 1px solid #e2e8f0;
+  margin-top: 0.15rem;
+}
+.dv-alert-row {
+  display: grid;
+  grid-template-columns: 5.2rem 1fr auto;
+  gap: 0.4rem;
+  padding: 0.22rem 0.15rem;
+  border-bottom: 1px solid #f1f5f9;
+  font-size: 0.72rem;
+  color: #334155;
+}
+.dv-alert-row b, .dv-alert-row em { font-style: normal; font-variant-numeric: tabular-nums; font-weight: 800; }
+.dv-alert-row.is-danger b { color: #dc2626; }
+.dv-alert-row.is-warning b { color: #d97706; }
+.rel-block { display: flex; flex-direction: column; gap: 0.45rem; }
+.rel-group { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 0.45rem; align-items: stretch; }
+.rel-card {
+  display: flex;
+  gap: 0.45rem;
+  align-items: flex-start;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid #cbd5e1;
+  background: #fff;
+  text-align: start;
+}
+.rel-facts { display: grid; grid-template-columns: auto 1fr; gap: 0.08rem 0.5rem; margin: 0.25rem 0 0; font-size: 11px; }
+.rel-facts dt { color: #64748b; font-weight: 700; }
+.rel-facts dd { margin: 0; color: #0f172a; font-weight: 700; }
+.rel-note { margin: 0.3rem 0 0; font-size: 11px; color: #475569; white-space: pre-wrap; }
+.rel-because { display: flex; flex-direction: column; justify-content: center; gap: 0.15rem; font-size: 11px; font-weight: 800; color: #7c2d12; }
 /* ring gauge */
 .vg-gauge { justify-content: center; text-align: center; padding: 0.8rem 0.6rem 0.9rem; border-radius: 16px; box-shadow: 0 4px 14px rgba(15, 39, 68, 0.06); }
 .vg-ring { position: relative; width: 100%; max-width: 190px; aspect-ratio: 1 / 1; margin-inline: auto; }
@@ -8505,7 +8578,19 @@ html[data-theme="dark"] .dv-kpi, html[data-theme="dark"] .dv-card { background: 
 html[data-theme="dark"] .dv-kpi-label, html[data-theme="dark"] .dv-card-title, html[data-theme="dark"] .dv-legend, html[data-theme="dark"] .dv-train-stats { color: #cbd5e1; }
 html[data-theme="dark"] .dv-legend-item b, html[data-theme="dark"] .dv-train-stats b, html[data-theme="dark"] .dv-train-head { color: #f1f5f9; }
 html[data-theme="dark"] .vg-track { stroke: #334155; }
-@media (prefers-reduced-motion: reduce) { .dv-live-dot { animation: none; } .dv-kpi { transition: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .dv-live-dot { animation: none; }
+  .dv-kpi, .dv-board > .dv-card, .dv-board .vg-gauge { transition: none; }
+}
+html[data-theme="dark"] .dv-alert-list { border-color: #334155; }
+html[data-theme="dark"] .dv-alert-list { border-color: #334155; }
+html[data-theme="dark"] .dv-alert-row { color: #e2e8f0; border-color: #334155; }
+html[data-theme="dark"] .dv-train-stats button.is-on,
+html[data-theme="dark"] .dv-legend-item.is-button.is-on { background: #334155; box-shadow: inset 0 0 0 1px #475569; }
+html[data-theme="dark"] .dv-train-stats button.is-on,
+html[data-theme="dark"] .dv-legend-item.is-button.is-on { background: #334155; box-shadow: inset 0 0 0 1px #475569; }
+html[data-theme="dark"] .rel-card { background: #0f172a; border-color: #334155; }
+html[data-theme="dark"] .rel-facts dd { color: #f8fafc; }
 /* ================= DC power SEC vs. design-curve match ================= */
 .psm-sec {
   display: flex;

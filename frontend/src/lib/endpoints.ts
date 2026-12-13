@@ -272,6 +272,23 @@ export const groupOverviewApi = {
   elements: async (params?: T.GroupOverviewFilters): Promise<{ total: number; rows: T.GroupOverviewRow[] }> =>
     (await apiClient.get("/group-overview/elements", { params })).data,
 };
+type RelationInstall = {
+  id: number;
+  element_nr: string | null;
+  electrolyzer: string | null;
+  position: string | null;
+  group_nr?: string | null;
+  anode_nr?: string | null;
+  cathode_nr?: string | null;
+  membrane_nr?: string | null;
+  membrane_type?: string | null;
+  assembly_date?: string | null;
+  commissioning_date?: string | null;
+  decommissioning_date?: string | null;
+  disassembly_date?: string | null;
+  remarks?: string | null;
+};
+
 export const inspectionReasonsApi = resource<T.InspectionReason>("/inspection-reasons");
 export const inspectionFindingsApi = resource<T.InspectionFinding>("/inspection-findings");
 
@@ -291,25 +308,21 @@ export const elementsApi = {
     duplicate_installations: number;
     unclosed_replaced_installations: number;
     unpadded_positions: number;
-    duplicate_copies?: { id: number; element_nr: string | null; electrolyzer: string | null; position: string | null }[][];
+    duplicate_copies?: RelationInstall[][];
     open_twice?: {
       element_nr: string | null;
       kind?: "bluestar" | "same_cell" | "other";
-      places: { id: number; element_nr: string | null; electrolyzer: string | null; position: string | null }[];
+      places: RelationInstall[];
     }[];
-    superseded_rows?: {
-      id: number;
-      element_nr: string | null;
-      electrolyzer: string | null;
-      position: string | null;
+    superseded_rows?: (RelationInstall & {
       close_on: string;
       because: "cell" | "anode" | "cathode" | "membrane";
-      replaced_by: { id: number; element_nr: string | null; electrolyzer: string | null; position: string | null };
-    }[];
-    padding_rows?: { id: number; element_nr: string | null; electrolyzer: string | null; position: string | null; padded: string }[];
+      replaced_by: RelationInstall;
+    })[];
+    padding_rows?: (RelationInstall & { padded: string })[];
   }> => (await apiClient.get("/elements/integrity/report")).data,
-  integrityRepair: async (body: { duplicate_ids: number[]; close_ids: number[]; pad_ids: number[] }): Promise<{
-    applied: { duplicates_removed: number; installations_closed: number; positions_padded: number };
+  integrityRepair: async (body: { duplicate_ids: number[]; close_ids: number[]; pad_ids: number[]; delete_ids?: number[] }): Promise<{
+    applied: { duplicates_removed: number; records_deleted?: number; installations_closed: number; positions_padded: number; skipped?: string[] };
   }> => (await apiClient.post("/elements/integrity/repair", body)).data,
   groupsOverview: async (): Promise<{ group_nr: string; element_count: number }[]> =>
     (await apiClient.get("/elements/groups/overview")).data,

@@ -562,6 +562,7 @@ def _voltage_live_stats(db: Session) -> dict[str, Any]:
 
     by_el: dict[str, list[float]] = {}
     by_sev: dict[str, dict[str, int]] = {}
+    alerts: list[dict[str, Any]] = []
     unit_peak: dict[str, tuple[float, str | None, str | None]] = {}
     ok = warn = danger = 0
     max_v: float | None = None
@@ -587,6 +588,16 @@ def _voltage_live_stats(db: Session) -> dict[str, Any]:
             ok += 1
             bucket["ok"] += 1
         pos = (row.position or "").strip() or None
+        if sev in {"danger", "warning"}:
+            alerts.append(
+                {
+                    "electrolyzer": el,
+                    "position": pos,
+                    "element_nr": (row.element_nr or "").strip() or None,
+                    "voltage": round(v, 3),
+                    "severity": sev,
+                }
+            )
         peak = unit_peak.get(el)
         if peak is None or v > peak[0]:
             unit_peak[el] = (v, pos, (row.element_nr or "").strip() or None)
@@ -792,6 +803,8 @@ def _voltage_live_stats(db: Session) -> dict[str, Any]:
         remember_dashboard_sample(result)
     except Exception:
         pass
+    alerts.sort(key=lambda item: (item["severity"] != "danger", -item["voltage"], item["electrolyzer"] or "", item["position"] or ""))
+    result["alerts"] = alerts
     return result
 
 

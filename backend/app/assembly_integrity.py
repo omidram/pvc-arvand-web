@@ -298,12 +298,28 @@ def find_duplicate_groups(rows: list[models.Element]) -> list[list[models.Elemen
     return out
 
 
+def _iso(value) -> str | None:
+    day = _day(value)
+    return day.isoformat() if day else None
+
+
 def _brief(row: models.Element) -> dict:
+    note = (row.remarks or "").strip()
     return {
         "id": row.id,
         "element_nr": row.element_nr,
         "electrolyzer": row.electrolyzer,
         "position": row.position,
+        "group_nr": row.group_nr,
+        "anode_nr": row.anode_nr,
+        "cathode_nr": row.cathode_nr,
+        "membrane_nr": row.membrane_nr,
+        "membrane_type": row.membrane_type,
+        "assembly_date": _iso(row.assembly_date),
+        "commissioning_date": _iso(row.commissioning_date),
+        "decommissioning_date": _iso(row.decommissioning_date),
+        "disassembly_date": _iso(row.disassembly_date),
+        "remarks": note[:240] or None,
     }
 
 
@@ -380,47 +396,72 @@ def apply_repairs(db: Session, plan: dict | None = None, selection: dict | None 
     return total
 
 
+def _listed_ids(plan: dict) -> set[int]:
+    """Every installation the relations window showed, so a tick can delete that one."""
+    listed: set[int] = set()
+    for group in plan["duplicates"]:
+        listed.update(int(element_id) for element_id in group)
+    for group in plan["open_twice"]:
+        listed.update(int(place["id"]) for place in group["places"])
+    for item in plan["superseded_rows"]:
+        listed.add(int(item["id"]))
+        replaced = item.get("replaced_by") or {}
+        if replaced.get("id") is not None:
+            listed.add(int(replaced["id"]))
+    return listed
+
+
 def _apply_selected(db: Session, selection: dict, plan: dict | None = None) -> dict:
+    """Delete the ticked installations. Position padding is still only a digit correction."""
     plan = plan or plan_repairs(db)
-    dup_ok = {element_id for group in plan["duplicates"] for element_id in group[1:]}
-    drop_ids = [element_id for element_id in selection.get("duplicate_ids") or [] if element_id in dup_ok]
-    close_on = {item["id"]: date.fromisoformat(item["close_on"]) for item in plan["superseded_rows"]}
-    open_ids = {place["id"] for group in plan["open_twice"] for place in group["places"]}
+    listed = _listed_ids(plan)
+    wanted: list[int] = []
+    for key in ("delete_ids", "duplicate_ids", "close_ids"):
+        wanted.extend(int(element_id) for element_id in selection.get(key) or [])
+    delete_ids = [element_id for element_id in dict.fromkeys(wanted) if element_id in listed]
     pad_on = {item["id"]: item["padded"] for item in plan["padding_rows"]}
-    close_ids = [element_id for element_id in selection.get("close_ids") or [] if element_id in close_on or element_id in open_ids]
     pad_ids = [element_id for element_id in selection.get("pad_ids") or [] if element_id in pad_on]
-    if not drop_ids and not close_ids and not pad_ids:
-        return {"duplicates_removed": 0, "installations_closed": 0, "positions_padded": 0}
+    if not delete_ids and not pad_ids:
+        return {"duplicates_removed": 0, "records_deleted": 0, "installations_closed": 0, "positions_padded": 0, "skipped": []}
 
+    from sqlalchemy.exc import OperationalError
+
+    from .routers.workflow import element_delete_blocked
+
+    rows = db.query(models.Element).filter(models.Element.id.in_(delete_ids)).all() if delete_ids else []
+    by_id = {row.id: row for row in rows}
+    skipped: list[str] = []
     removed = 0
-    for start in range(0, len(drop_ids), 500):
-        chunk = drop_ids[start : start + 500]
-        removed += (
-            db.query(models.Element)
-            .filter(models.Element.id.in_(chunk))
-            .delete(synchronize_session=False)
-        )
-
-    by_id = {row.id: row for row in db.query(models.Element).all()}
-    windows = load_shutdown_windows(db)
-    closed = 0
-    for element_id in close_ids:
+    for element_id in delete_ids:
         row = by_id.get(element_id)
-        if row is None or not is_open(row):
+        if row is None:
             continue
-        row.disassembly_date = close_on.get(element_id) or date.today()
-        row.dol_days = dol_for_element(row, windows)
-        closed += 1
+        try:
+            reason = element_delete_blocked(db, row.element_nr)
+        except OperationalError:
+            reason = None
+        if reason:
+            if reason not in skipped:
+                skipped.append(reason)
+            continue
+        db.delete(row)
+        removed += 1
 
     padded = 0
     for element_id in pad_ids:
-        row = by_id.get(element_id)
+        row = db.get(models.Element, element_id)
         value = pad_on.get(element_id)
         if row is not None and value and row.position != value:
             row.position = value
             padded += 1
     db.commit()
-    return {"duplicates_removed": removed, "installations_closed": closed, "positions_padded": padded}
+    return {
+        "duplicates_removed": removed,
+        "records_deleted": removed,
+        "installations_closed": 0,
+        "positions_padded": padded,
+        "skipped": skipped[:8],
+    }
 
 
 def _apply_once(db: Session, plan: dict) -> dict:

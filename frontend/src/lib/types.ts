@@ -676,6 +676,13 @@ export interface DashboardVoltageStats {
     danger_count?: number;
     warning_count?: number;
   }[];
+  alerts?: {
+    electrolyzer: string;
+    position: string | null;
+    element_nr: string | null;
+    voltage: number;
+    severity: "danger" | "warning";
+  }[];
 }
 
 export interface DashboardStats {

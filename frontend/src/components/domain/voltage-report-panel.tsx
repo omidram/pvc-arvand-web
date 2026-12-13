@@ -68,7 +68,32 @@ function trainLine(live: DashboardVoltageStats, train: TrainId) {
     kwh: present.reduce((sum, row) => sum + (serving(row) ? row.energy_kwh_24h || 0 : 0), 0),
     danger: present.reduce((sum, row) => sum + (serving(row) ? row.danger_count || 0 : 0), 0),
     warning: present.reduce((sum, row) => sum + (serving(row) ? row.warning_count || 0 : 0), 0),
+    names,
   };
+}
+
+function alertRows(live: DashboardVoltageStats, train: TrainId | "plant", severity: "danger" | "warning") {
+  const names = train === "plant" ? null : new Set(TRAIN_LETTERS.map((letter) => electrolyzerName(train, letter)));
+  return (live.alerts || []).filter(
+    (row) => row.severity === severity && (names == null || names.has(formatElectrolyzer(row.electrolyzer))),
+  );
+}
+
+function AlertList({ rows }: { rows: NonNullable<DashboardVoltageStats["alerts"]> }) {
+  if (!rows.length) return null;
+  return (
+    <div className="dv-alert-list">
+      {rows.map((row, index) => (
+        <div key={`${row.electrolyzer}-${row.position}-${row.element_nr}-${index}`} className={`dv-alert-row is-${row.severity}`}>
+          <b>
+            {formatElectrolyzer(row.electrolyzer)}-{row.position || "—"}
+          </b>
+          <span>{row.element_nr || "—"}</span>
+          <em>{formatNumber(row.voltage, 3)}</em>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 type KpiTone = "blue" | "violet" | "amber" | "green";
@@ -144,6 +169,8 @@ export function VoltageReportPanel({
   const U = { mw: "Mw/hr", mwDay: "Mw/day", v: fa ? "ولت" : "Volt", ka: fa ? "کیلوآمپر" : "Kiloampere" };
   const uid = useId().replace(/:/g, "");
   const [span, setSpan] = useState<"day" | "week" | "month">("day");
+  const [openAlert, setOpenAlert] = useState<string | null>(null);
+  const toggleAlert = (key: string) => setOpenAlert((current) => (current === key ? null : key));
   const designKa = useFormula("unit_capacity", "design_ka", DESIGN_CAPACITY_KA);
   const lossFactor = useFormula("electricity_cost", "loss_factor", 1.02);
   const auxiliaryMw = useFormula("electricity_cost", "auxiliary_mw", 4.16);
@@ -376,13 +403,34 @@ export function VoltageReportPanel({
             </div>
           </div>
           <div className="dv-legend">
-            {health.map((h) => (
-              <span key={h.key} className="dv-legend-item">
-                <i style={{ background: h.color }} />
-                <b>{formatNumber(h.value, 0)}</b> {h.name}
-              </span>
-            ))}
+            {health.map((h) => {
+              const clickable = h.key === "danger" || h.key === "warning";
+              if (!clickable) {
+                return (
+                  <span key={h.key} className="dv-legend-item">
+                    <i style={{ background: h.color }} />
+                    <b>{formatNumber(h.value, 0)}</b> {h.name}
+                  </span>
+                );
+              }
+              const key = `plant:${h.key}`;
+              return (
+                <button
+                  key={h.key}
+                  type="button"
+                  className={`dv-legend-item is-button ${openAlert === key ? "is-on" : ""}`}
+                  disabled={h.value === 0}
+                  onClick={() => toggleAlert(key)}
+                >
+                  <i style={{ background: h.color }} />
+                  <b>{formatNumber(h.value, 0)}</b> {h.name}
+                </button>
+              );
+            })}
           </div>
+          {openAlert === "plant:danger" || openAlert === "plant:warning" ? (
+            <AlertList rows={alertRows(live, "plant", openAlert.endsWith("danger") ? "danger" : "warning")} />
+          ) : null}
         </div>
 
         <div className="dv-card dv-trains">
@@ -410,13 +458,16 @@ export function VoltageReportPanel({
                   <span>
                     <b>{formatNumber(line.kwh / 1000, 1)}</b> {U.mwDay}
                   </span>
-                  <span className="is-danger">
+                  <button type="button" className={`is-danger ${openAlert === `${line.train}:danger` ? "is-on" : ""}`} disabled={!line.danger} onClick={() => toggleAlert(`${line.train}:danger`)}>
                     <b>{formatNumber(line.danger, 0)}</b> {t("monitoring.legendDanger")}
-                  </span>
-                  <span className="is-warning">
+                  </button>
+                  <button type="button" className={`is-warning ${openAlert === `${line.train}:warning` ? "is-on" : ""}`} disabled={!line.warning} onClick={() => toggleAlert(`${line.train}:warning`)}>
                     <b>{formatNumber(line.warning, 0)}</b> {t("monitoring.legendWarning")}
-                  </span>
+                  </button>
                 </div>
+                {openAlert === `${line.train}:danger` || openAlert === `${line.train}:warning` ? (
+                  <AlertList rows={alertRows(live, line.train, openAlert.endsWith("danger") ? "danger" : "warning")} />
+                ) : null}
               </div>
             );
           })}
