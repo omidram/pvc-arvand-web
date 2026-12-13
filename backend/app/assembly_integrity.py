@@ -151,7 +151,7 @@ def _links(row: models.Element) -> list[tuple[str, object]]:
 
 
 def bluestar_twin(row: models.Element, other: models.Element) -> bool:
-    """L2 and M2 are installed from the same sheet, so the same number on both is not a replacement."""
+    """The same element number on both L2 and M2 is not a replacement of one by the other."""
     left = format_electrolyzer_name(row.electrolyzer)
     right = format_electrolyzer_name(other.electrolyzer)
     if left == right or not is_bluestar_name(left) or not is_bluestar_name(right):
@@ -163,7 +163,7 @@ def bluestar_twin(row: models.Element, other: models.Element) -> bool:
 def superseded_details(rows: list[models.Element], today: date | None = None) -> list[dict]:
     """Open installations a later one replaced, with the day, the link, and who took over.
 
-    The same element number living on both L2 and M2 is the twin sheet, not a replacement,
+    The same element number living on both L2 and M2 is not a replacement,
     even when the two rows also share an anode, cathode or membrane number.
     """
     today = today or date.today()
@@ -255,13 +255,21 @@ def close_all_superseded(db: Session) -> int:
 
 
 def find_same_installation(db: Session, probe: models.Element, exclude_id: int | None = None) -> models.Element | None:
-    """Another saved row that is the same installation as ``probe``."""
+    """Another cell still in service with the same installation as ``probe``.
+
+    A decommissioned or disassembled row is history. It must not block a correction
+    of that history, and it must not block a new cell on the position it left.
+    """
+    if not is_open(probe):
+        return None
     signature = installation_signature(probe)
     if not signature[0] or signature[1] is None:
         return None
     rows = db.query(models.Element).filter(models.Element.electrolyzer.isnot(None)).all()
     for row in rows:
         if exclude_id is not None and row.id == exclude_id:
+            continue
+        if not is_open(row):
             continue
         if installation_signature(row) == signature:
             return row

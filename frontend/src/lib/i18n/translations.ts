@@ -506,7 +506,7 @@ const en = {
     relationsOpenTwiceHint: "Tick an installation to close only that one. The name opens that record behind this window, and the ticks stay.",
     relationsBluestar: "Same number on L2 and M2",
     relationsBluestarHint:
-      "L2 and M2 are both filled from the same list, so these numbers belong here. They are not closed with the rest. Tick one side only if that installation should be closed.",
+      "L2 and M2 each have their own list. A number open on both is not closed with the rest. Tick one side only if that installation should be closed.",
     relationsUnclosed: "Replaced installations still open",
     relationsUnclosedHint: "A newer installation took the same cell or the same part. A tick sets disassembly to that newer day. L2/M2 twins are not in this list.",
     relationsBecause_cell: "same cell",
@@ -3773,7 +3773,7 @@ const fa: DeepPartialStrings<typeof en> = {
     relationsOpenTwiceHint: "تیک فقط همان نصب را می‌بندد. زدن روی نام، همان رکورد را پشت این پنجره باز می‌کند و تیک‌ها همین‌جا می‌مانند.",
     relationsBluestar: "شمارهٔ یکسان روی L2 و M2",
     relationsBluestarHint:
-      "L2 و M2 هر دو از یک لیست پر شده‌اند، برای همین این شماره‌ها درست این‌جا آمده‌اند. با بقیه بسته نمی‌شوند. فقط اگر بخواهید یک طرف بسته شود همان را تیک بزنید.",
+      "L2 و M2 هر کدام لیست خودشان را دارند. شماره‌ای که روی هر دو باز است با بقیه بسته نمی‌شود. فقط اگر بخواهید یک طرف بسته شود همان را تیک بزنید.",
     relationsUnclosed: "نصب‌های جایگزین‌شدهٔ هنوز باز",
     relationsUnclosedHint: "نصب جدیدتر همان سلول یا همان قطعه را گرفته است. تیک، تاریخ دمونتاژ را همان روز نصب جدید می‌گذارد. دوقلوهای L2 و M2 در این فهرست نیستند.",
     relationsBecause_cell: "همان سلول",
