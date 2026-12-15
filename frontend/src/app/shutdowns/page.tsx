@@ -290,7 +290,7 @@ function ShutdownEntry({
         </label>
         <label className="sd-entry-wide">
           <span>{t("fields.remarks")}</span>
-          <input value={value.remarks || ""} onChange={(e) => set({ remarks: e.target.value || null })} />
+          <input dir="auto" value={value.remarks || ""} onChange={(e) => set({ remarks: e.target.value || null })} />
         </label>
         {error ? <p className="sd-entry-error">{error}</p> : null}
         <div className="sd-entry-actions">
@@ -882,6 +882,7 @@ function ShutdownListForm({
                 {fieldVisible("remarks") ? (
                   <td>
                     <input
+                      dir="auto"
                       className="w-full"
                       value={draft.remarks || ""}
                       onChange={(e) => setDraft((d) => ({ ...d, remarks: e.target.value || null }))}
@@ -1049,6 +1050,7 @@ function ShutdownListForm({
                 {fieldVisible("remarks") ? (
                   <td onClick={(e) => e.stopPropagation()}>
                     <input
+                      dir="auto"
                       className="w-full"
                       value={src.remarks || ""}
                       disabled={!open}

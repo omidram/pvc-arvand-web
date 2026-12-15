@@ -772,6 +772,7 @@ def _element_brief(row: models.Element, windows=None) -> dict:
         "membrane_type": row.membrane_type,
         "assembly_date": _iso(row.assembly_date),
         "commissioning_date": _iso(row.commissioning_date),
+        "decommissioning_date": _iso(row.decommissioning_date),
         "disassembly_date": _iso(row.disassembly_date),
         "dol_days": dol_for_element(row, windows),
         "active": row.disassembly_date is None,
@@ -928,15 +929,15 @@ def electrolyzer_properties(electrolyzer: str, db: Session = Depends(get_db)):
     anode_coatings = _value_counts(active, "anode_coating")
     cathode_coatings = _value_counts(active, "cathode_coating")
     recent_installs = sorted(
-        active,
-        key=lambda row: (_stamp(row.commissioning_date or row.assembly_date), row.id or 0),
+        [row for row in elements if row.commissioning_date is not None],
+        key=lambda row: (_stamp(row.commissioning_date), row.id or 0),
         reverse=True,
-    )[:8]
+    )
     recent_dismantles = sorted(
-        dismantled,
-        key=lambda row: (_stamp(row.disassembly_date or row.decommissioning_date), row.id or 0),
+        [row for row in elements if row.decommissioning_date is not None],
+        key=lambda row: (_stamp(row.decommissioning_date), row.id or 0),
         reverse=True,
-    )[:8]
+    )
 
     norm = (
         db.query(models.ElectrolyzerNormalization)

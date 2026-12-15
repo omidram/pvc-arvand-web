@@ -336,7 +336,6 @@ export function AssemblyInspectionSheet({ values, onChange, onPatch, readOnly }:
           </tbody>
         </table>
 
-        {/* Signatures — Maintenance / Inspection / Process */}
         <table className="asm-paper-tbl asm-sign-tbl">
           <tbody>
             <tr>
@@ -351,38 +350,6 @@ export function AssemblyInspectionSheet({ values, onChange, onPatch, readOnly }:
                       sign_maint_name: patch.name ?? values.sign_maint_name,
                       sign_maint_image: patch.image ?? values.sign_maint_image,
                       sign_maint_at: patch.at ?? values.sign_maint_at,
-                    })
-                  }
-                />
-              </td>
-              <td className="asm-sign-cell">
-                <InspectionSignaturePad
-                  label="Inspection"
-                  name={text(values.sign_insp_name)}
-                  image={text(values.sign_insp_image)}
-                  shift={text(values.sign_insp_shift)}
-                  readOnly={readOnly}
-                  onChange={(patch) =>
-                    onPatch({
-                      sign_insp_name: patch.name ?? values.sign_insp_name,
-                      sign_insp_image: patch.image ?? values.sign_insp_image,
-                      sign_insp_at: patch.at ?? values.sign_insp_at,
-                      sign_insp_shift: patch.shift ?? values.sign_insp_shift,
-                    })
-                  }
-                />
-              </td>
-              <td className="asm-sign-cell">
-                <InspectionSignaturePad
-                  label="Process"
-                  name={text(values.sign_proc_name)}
-                  image={text(values.sign_proc_image)}
-                  readOnly={readOnly}
-                  onChange={(patch) =>
-                    onPatch({
-                      sign_proc_name: patch.name ?? values.sign_proc_name,
-                      sign_proc_image: patch.image ?? values.sign_proc_image,
-                      sign_proc_at: patch.at ?? values.sign_proc_at,
                     })
                   }
                 />

@@ -1811,6 +1811,7 @@ export interface CellElementBrief {
   membrane_type: string | null;
   assembly_date: string | null;
   commissioning_date: string | null;
+  decommissioning_date?: string | null;
   disassembly_date: string | null;
   dol_days: number | null;
   active: boolean;

@@ -197,6 +197,20 @@ function verdictText(item: PieceVerdict, t: T) {
   return "";
 }
 
+function formXrf(d: InspectionRequestDetail, kind: "anode" | "cathode") {
+  const report = d.report;
+  if (!report) return "";
+  if (kind === "anode") return report.xrf_anode_na ? "N/A" : report.xrf_anode || "";
+  return report.xrf_cathode_na ? "N/A" : report.xrf_cathode || "";
+}
+
+function formNote(d: InspectionRequestDetail, kind: "anode" | "cathode") {
+  const report = d.report;
+  if (!report) return "";
+  const specific = kind === "anode" ? report.sample_anode_note : report.sample_cathode_note;
+  return (specific || report.general_remarks || report.blister_remarks || "").trim();
+}
+
 function sideLabel(d: InspectionRequestDetail, side: "inspection" | "process", t: T) {
   const block = d.decisions?.[side];
   const bits = (["anode", "cathode"] as const)
@@ -207,6 +221,18 @@ function sideLabel(d: InspectionRequestDetail, side: "inspection" | "process", t
       return `${t(kind === "anode" ? "wf.kind.anode" : "wf.kind.cathode")}: ${text}`;
     })
     .filter(Boolean);
+  if (!bits.length && side === "inspection" && d.report) {
+    const fromForm = (["anode", "cathode"] as const)
+      .map((kind) => {
+        const xrf = formXrf(d, kind);
+        const note = formNote(d, kind);
+        if (!xrf && !note) return null;
+        const name = t(kind === "anode" ? "wf.kind.anode" : "wf.kind.cathode");
+        return `${name}: ${[xrf ? `XRF ${xrf}` : "", note].filter(Boolean).join(" · ")}`;
+      })
+      .filter(Boolean);
+    if (fromForm.length) return fromForm.join(" · ");
+  }
   return bits.length ? bits.join(" · ") : t("wf.insp.waitingSide");
 }
 
@@ -271,10 +297,10 @@ function PieceDecision({
   const saved = d.decisions?.[side];
   const [anode, setAnode] = useState<PieceDraft>(() => draftFrom(saved?.anode));
   const [cathode, setCathode] = useState<PieceDraft>(() => draftFrom(saved?.cathode));
-  const [xrfAnode, setXrfAnode] = useState(saved?.anode?.xrf || d.anode_xrf || "");
-  const [xrfCathode, setXrfCathode] = useState(saved?.cathode?.xrf || d.cathode_xrf || "");
-  const [noteAnode, setNoteAnode] = useState(saved?.anode?.problems || "");
-  const [noteCathode, setNoteCathode] = useState(saved?.cathode?.problems || "");
+  const [xrfAnode, setXrfAnode] = useState(saved?.anode?.xrf || formXrf(d, "anode") || d.anode_xrf || "");
+  const [xrfCathode, setXrfCathode] = useState(saved?.cathode?.xrf || formXrf(d, "cathode") || d.cathode_xrf || "");
+  const [noteAnode, setNoteAnode] = useState(saved?.anode?.problems || formNote(d, "anode"));
+  const [noteCathode, setNoteCathode] = useState(saved?.cathode?.problems || formNote(d, "cathode"));
   const [opening, setOpening] = useState<"anode" | "cathode" | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
   const inspectionPayload = (xrf: string, note: string) => ({ usable: null, xrf: xrf.trim(), problems: note.trim() });

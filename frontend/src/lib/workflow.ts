@@ -20,11 +20,12 @@ export function cellPath(status: string, decision?: string | null): readonly str
   if (status === "completed" && decision === "keep") return [...head, "await_reinstall", "completed"];
   return [...head, "completed"];
 }
-export const INSPECTION_STEPS = ["await_request", "await_inspection", "completed"] as const;
-export const ASSEMBLE_STEPS = ["await_assembly", "await_air", "await_insp_sign", "await_proc_sign", "await_position", "completed"] as const;
+export const INSPECTION_STEPS = ["await_request", "await_inspection", "await_process", "completed"] as const;
+export const ASSEMBLE_STEPS = ["await_assembly", "await_air", "await_position", "completed"] as const;
 /** A failed test leaves the normal path: the element goes back to C-90 to be taken apart. */
 export function assemblePath(status: string): readonly string[] {
-  if (status === "await_disassembly") return ["await_assembly", "await_air", "await_insp_sign", "await_proc_sign", "await_disassembly", "completed"];
+  if (status === "await_disassembly") return ["await_assembly", "await_air", "await_disassembly", "completed"];
+  if (status === "await_insp_sign" || status === "await_proc_sign") return ["await_assembly", "await_air", "await_position", "completed"];
   return ASSEMBLE_STEPS;
 }
 /** Stages that carry a deadline, per flow (the order of the settings table). */
@@ -147,6 +148,14 @@ export interface InspectionBrief {
   element_nr: string | null;
   date: string | null;
   inspector: string | null;
+  xrf_anode?: string | null;
+  xrf_cathode?: string | null;
+  xrf_anode_na?: boolean;
+  xrf_cathode_na?: boolean;
+  general_remarks?: string | null;
+  sample_anode_note?: string | null;
+  sample_cathode_note?: string | null;
+  blister_remarks?: string | null;
 }
 
 export interface WfDetail extends WfSummary {

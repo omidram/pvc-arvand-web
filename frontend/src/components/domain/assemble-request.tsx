@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { Ban, Check, ClipboardCheck, FileText, MessageSquare, Paperclip, Plus } from "lucide-react";
+import { Ban, Check, ClipboardCheck, MessageSquare, Paperclip, Plus } from "lucide-react";
 import { DeadlineBadge, RequestEditForm, Stepper, useWorkflowMeta } from "@/components/domain/warehouse-workflow";
 import { Badge } from "@/components/ui/badge";
 import { DataTable, type Column } from "@/components/ui/data-table";
@@ -271,78 +271,6 @@ function airHref(d: AssembleRequestDetail) {
   return `/assembly-inspection?${params.toString()}`;
 }
 
-function SignRejectBox({
-  d,
-  t,
-  signAction,
-  rejectAction,
-  signLabel,
-  onDone,
-}: {
-  d: AssembleRequestDetail;
-  t: T;
-  signAction: string;
-  rejectAction: string;
-  signLabel: string;
-  onDone: (next: AssembleRequestDetail) => void;
-}) {
-  const [rejectNote, setRejectNote] = useState("");
-  const [failNote, setFailNote] = useState("");
-  const run = useMutation({
-    mutationFn: ({ action, note }: { action: string; note?: string }) => workflowApi.assembleStep(d.id, action, { note }),
-    onSuccess: onDone,
-  });
-  return (
-    <div className="wf-section">
-      <p className="wh-subdesc">{t("wf.asm.signHint")}</p>
-      <div className="wh-form-inline">
-        <Link className="wf-btn" href={airHref(d)} target="_blank">
-          <FileText size={14} /> {t("wf.asm.openAir")}
-        </Link>
-        <button type="button" className="wf-btn is-primary" disabled={run.isPending} onClick={() => run.mutate({ action: signAction })}>
-          <Check size={14} /> {signLabel}
-        </button>
-      </div>
-      <div className="wf-reason-row">
-        <label>
-          {t("wf.asm.rejectHint")}
-          <textarea rows={2} value={rejectNote} onChange={(e) => setRejectNote(e.target.value)} />
-        </label>
-        <button
-          type="button"
-          className="wf-btn is-bad"
-          disabled={run.isPending || !rejectNote.trim()}
-          onClick={() => run.mutate({ action: rejectAction, note: rejectNote.trim() })}
-        >
-          <Ban size={14} /> {t("wf.asm.rejectBack")}
-        </button>
-      </div>
-      {d.actions.includes("fail_test") ? (
-        <>
-          <p className="wh-subdesc">{t("wf.asm.failHint")}</p>
-          <div className="wf-reason-row">
-            <label>
-              {t("wf.asm.failNote")}
-              <textarea rows={2} value={failNote} onChange={(e) => setFailNote(e.target.value)} />
-            </label>
-            <button
-              type="button"
-              className="wf-btn is-bad"
-              disabled={run.isPending || !failNote.trim()}
-              onClick={() => {
-                if (window.confirm(t("wf.asm.failTest"))) run.mutate({ action: "fail_test", note: failNote.trim() });
-              }}
-            >
-              <Ban size={14} /> {t("wf.asm.failTest")}
-            </button>
-          </div>
-        </>
-      ) : null}
-      {run.error ? <div className="wf-alert">{(run.error as Error).message}</div> : null}
-    </div>
-  );
-}
-
 function AssembleBody({ d, t }: { d: AssembleRequestDetail; t: T }) {
   const qc = useQueryClient();
   const [note, setNote] = useState("");
@@ -437,20 +365,11 @@ function AssembleBody({ d, t }: { d: AssembleRequestDetail; t: T }) {
               {air ? `${air.checks_done}/${air.checks_total}` : "—"}
             </Fact>
             <Fact label={t("wf.group.c90")}>{air?.sign_maint ? air.sign_maint_name || t("wf.asm.signed") : t("wf.asm.pending")}</Fact>
-            <Fact label={t("wf.group.inspection")}>{air?.sign_insp ? air.sign_insp_name || t("wf.asm.signed") : t("wf.asm.pending")}</Fact>
-            <Fact label={t("wf.group.process")}>{air?.sign_proc ? air.sign_proc_name || t("wf.asm.signed") : t("wf.asm.pending")}</Fact>
           </div>
           <Link className="wf-link" href={airHref(d)} target="_blank">
             {t("wf.asm.openAir")}
           </Link>
         </section>
-      ) : null}
-
-      {open && acts.includes("sign_insp") ? (
-        <SignRejectBox d={d} t={t} signAction="sign_insp" rejectAction="reject_insp" signLabel={t("wf.asm.confirmInspSign")} onDone={done} />
-      ) : null}
-      {open && acts.includes("sign_proc") ? (
-        <SignRejectBox d={d} t={t} signAction="sign_proc" rejectAction="reject_proc" signLabel={t("wf.asm.confirmProcSign")} onDone={done} />
       ) : null}
 
       {open ? (

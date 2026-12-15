@@ -881,9 +881,15 @@ def _start_schedulers() -> None:
         from .routers.work_orders import ensure_global_work_order_numbers
 
         renumbered = ensure_global_work_order_numbers(db)
-        if renumbered:
+        from .routers.workflow import release_removed_signoffs
+
+        moved = release_removed_signoffs(db)
+        if renumbered or moved:
             db.commit()
-            logging.getLogger("uvicorn.error").info("Renumbered %s work orders onto one sequence", renumbered)
+            if renumbered:
+                logging.getLogger("uvicorn.error").info("Renumbered %s work orders onto one sequence", renumbered)
+            if moved:
+                logging.getLogger("uvicorn.error").info("Moved %s inspection and assemble requests onto the new steps", moved)
     except Exception:
         db.rollback()
         logging.getLogger("uvicorn.error").exception("Work order numbering failed")

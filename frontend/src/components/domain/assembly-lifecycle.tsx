@@ -72,6 +72,7 @@ const PIECE_NODES: Record<PiecePick, FlowNode[]> = {
 export function AssemblyLifecycleStrip({ picked, onPick }: { picked: LifePick | null; onPick: (stage: LifePick | null) => void }) {
   const { t } = useI18n();
   const [piece, setPiece] = useState<PiecePick | null>(null);
+  const [showCounts, setShowCounts] = useState(false);
   const [needle, setNeedle] = useState("");
   const [assembleId, setAssembleId] = useState<number | null>(null);
   const counts = useCounts().data?.counts;
@@ -112,6 +113,26 @@ export function AssemblyLifecycleStrip({ picked, onPick }: { picked: LifePick | 
   });
   return (
     <>
+      <div className="ewc-start">
+        <strong>{t("wf.asm.chartTitle")}</strong>
+        <AssembleStartForm compact onCreated={(id) => setAssembleId(id)} />
+        <button
+          type="button"
+          className="access-btn mt-2 text-[11px]"
+          onClick={() =>
+            setShowCounts((open) => {
+              if (open) {
+                setPiece(null);
+                onPick(null);
+              }
+              return !open;
+            })
+          }
+        >
+          {showCounts ? t("ewChart.hideCounts") : t("ewChart.showCounts")}
+        </button>
+      </div>
+      {showCounts ? (
       <ElementWorkflowChart
         t={t}
         picked={picked}
@@ -133,13 +154,8 @@ export function AssemblyLifecycleStrip({ picked, onPick }: { picked: LifePick | 
           setPiece(next);
           if (next) onPick(null);
         }}
-        startAssemble={
-          <div className="ewc-start">
-            <strong>{t("wf.asm.chartTitle")}</strong>
-            <AssembleStartForm compact onCreated={(id) => setAssembleId(id)} />
-          </div>
-        }
       />
+      ) : null}
       <AssembleRequestModal id={assembleId} onClose={() => setAssembleId(null)} />
       {piece ? (
         <section className="asm-card">

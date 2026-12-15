@@ -118,13 +118,12 @@ CELL_STAGES: dict[str, list[str]] = {
 }
 INSPECTION_STAGES: dict[str, list[str]] = {
     "await_request": list(SHOP_APPROVERS),
-    "await_inspection": ["inspection", "process"],
+    "await_inspection": ["inspection"],
+    "await_process": ["process"],
 }
 ASSEMBLE_STAGES: dict[str, list[str]] = {
     "await_assembly": list(SHOP_APPROVERS),
     "await_air": list(SHOP_APPROVERS),
-    "await_insp_sign": ["inspection"],
-    "await_proc_sign": ["process"],
     "await_position": list(SHOP_APPROVERS),
     "await_disassembly": list(SHOP_APPROVERS),  # a failed test comes back to C-90 or the cell shop to be taken apart
 }
@@ -146,8 +145,8 @@ DEFAULT_SLA: dict[str, dict[str, int]] = {
     "coating": {"await_company": 72, "await_indent": 72, "await_dispatch": 120, "await_return": 720, "await_inspection": 72, "await_approval": 48},
     "purchase": {"await_indent": 72, "await_order": 120, "await_confirm": 72, "await_confirm_insp": 72, "await_registration": 72},
     "cell": {"await_shutdown": 48, "await_shop": 48, "in_shop": 120, "await_disassembly": 72, "await_reinstall": 120, "await_numbering": 72},
-    "inspection": {"await_request": 24, "await_inspection": 72},
-    "assemble": {"await_assembly": 72, "await_air": 72, "await_insp_sign": 72, "await_proc_sign": 72, "await_position": 120, "await_disassembly": 72},
+    "inspection": {"await_request": 24, "await_inspection": 72, "await_process": 72},
+    "assemble": {"await_assembly": 72, "await_air": 72, "await_position": 120, "await_disassembly": 72},
     "workorder": {"open": 120},
 }
 DEFAULT_WARN_PERCENT = 25
@@ -876,12 +875,7 @@ def cartable_desk(db: Session = Depends(get_db), user: models.User = Depends(get
     if "inspection" in desk_groups:
         snapshots["inspection"] = {
             "await_inspection": sum(
-                1
-                for r in waiting
-                if (
-                    (r.get("status") == "await_inspection" and "inspection" in (r.get("groups") or []))
-                    or (r.get("flow") == "assemble" and r.get("status") == "await_insp_sign")
-                )
+                1 for r in waiting if r.get("flow") == "inspection" and r.get("status") == "await_inspection"
             ),
             "coating_inspection": sum(1 for r in waiting if r.get("flow") == "coating" and r.get("status") == "await_inspection"),
             "element_inspection": sum(1 for r in waiting if r.get("flow") == "inspection" and r.get("status") == "await_inspection"),
@@ -890,14 +884,9 @@ def cartable_desk(db: Session = Depends(get_db), user: models.User = Depends(get
     if "process" in desk_groups:
         snapshots["process"] = {
             "await_inspection": sum(
-                1
-                for r in waiting
-                if (
-                    (r.get("status") == "await_inspection" and "process" in (r.get("groups") or []))
-                    or (r.get("flow") == "assemble" and r.get("status") == "await_proc_sign")
-                )
+                1 for r in waiting if r.get("flow") == "inspection" and r.get("status") == "await_process"
             ),
-            "element_inspection": sum(1 for r in waiting if r.get("flow") == "inspection" and r.get("status") == "await_inspection"),
+            "element_inspection": sum(1 for r in waiting if r.get("flow") == "inspection" and r.get("status") == "await_process"),
             "coating_inspection": sum(1 for r in waiting if r.get("flow") == "coating" and r.get("status") == "await_inspection"),
             "purchase_confirm": sum(1 for r in waiting if r.get("flow") == "purchase" and r.get("status") == "await_confirm"),
         }
@@ -3090,7 +3079,20 @@ def _report_brief(db: Session, report_id: int | None) -> dict | None:
     r = db.get(models.InspectionReport, report_id) if report_id else None
     if r is None:
         return None
-    return {"id": r.id, "element_nr": r.element_nr, "date": _iso(svc._as_date(r.inspection_date)), "inspector": r.inspector_name or r.sign_insp_name}
+    return {
+        "id": r.id,
+        "element_nr": r.element_nr,
+        "date": _iso(svc._as_date(r.inspection_date)),
+        "inspector": r.inspector_name or r.sign_insp_name,
+        "xrf_anode": r.xrf_anode,
+        "xrf_cathode": r.xrf_cathode,
+        "xrf_anode_na": bool(r.xrf_anode_na),
+        "xrf_cathode_na": bool(r.xrf_cathode_na),
+        "general_remarks": r.general_remarks,
+        "sample_anode_note": r.sample_anode_note,
+        "sample_cathode_note": r.sample_cathode_note,
+        "blister_remarks": r.blister_remarks,
+    }
 
 
 def coating_inspections(db: Session, items: list[WfCoatingItem]) -> dict[int, dict | None]:
@@ -3250,7 +3252,7 @@ def _insp_actions(db: Session, r: WfInspectionRequest, user: models.User) -> lis
         acts.append("send")
     if r.status == "await_inspection" and "inspection" in groups:
         acts += ["fill", "link", "decide_inspection"]
-    if r.status == "await_inspection" and "process" in groups:
+    if r.status == "await_process" and "process" in groups:
         acts.append("decide_process")
     early = (r.status == "await_request" and _shop_approver(groups)) or (r.status == "await_inspection" and (_shop_approver(groups) or r.created_by_id == user.id))
     managed = _can_manage(db, user, "inspection", r.status)
@@ -3491,8 +3493,13 @@ def inspection_send(request_id: int, body: InspSendIn, db: Session = Depends(get
         setattr(r, source, value)
     if r.report_id:
         _copy_request_deposits(db, r, db.get(models.InspectionReport, r.report_id))
-    if not _close_if_reported(db, r, user):
+    elif not _close_if_reported(db, r, user):
+        pass
+    if r.status == "await_request":
         _insp_move(db, r, "await_inspection", "send", user, body.note)
+    report = db.get(models.InspectionReport, r.report_id) if r.report_id else None
+    if report is not None:
+        _hand_inspection_on(db, r, report, user)
     db.commit()
     return _insp_detail(db, r, user)
 
@@ -3510,6 +3517,9 @@ def inspection_link(request_id: int, body: InspLinkIn, db: Session = Depends(get
     if "link" not in _insp_actions(db, r, user):
         raise HTTPException(403, "Only inspection can attach the Element Inspection form")
     _attach_report(db, r, body.report_id, user, body.note)
+    linked = db.get(models.InspectionReport, r.report_id) if r.report_id else None
+    if linked is not None:
+        _hand_inspection_on(db, r, linked, user)
     db.commit()
     return _insp_detail(db, r, user)
 
@@ -3748,28 +3758,77 @@ def _sync_inspection_segregation(db: Session, r: WfInspectionRequest) -> None:
             )
 
 
+def _piece_from_report(report: models.InspectionReport | None, kind: str) -> dict | None:
+    """XRF and the inspector's comment, as written on the Element Inspection form."""
+    if report is None or kind not in ("anode", "cathode"):
+        return None
+    if bool(getattr(report, f"xrf_{kind}_na", False)):
+        xrf = "N/A"
+    else:
+        xrf = str(getattr(report, f"xrf_{kind}", None) or "").strip()[:100]
+    specific = str(getattr(report, "sample_anode_note" if kind == "anode" else "sample_cathode_note", None) or "").strip()
+    general = str(report.general_remarks or "").strip()
+    blister = str(report.blister_remarks or "").strip()
+    note = (specific or general or blister)[:500]
+    if not xrf or not note:
+        return None
+    return {"xrf": xrf, "problems": note, "result": f"XRF {xrf} — {note}", "usable": None}
+
+
+def _hand_inspection_on(db: Session, r: WfInspectionRequest, report: models.InspectionReport | None, actor: Any) -> bool:
+    """Inspection is finished only when the form carries XRF and a comment. Process sees it next."""
+    kinds = _piece_kinds(r)
+    if not _side_ready(_decision_map(r), "inspection", kinds):
+        block: dict = {}
+        for kind in kinds:
+            item = _piece_from_report(report, kind)
+            if item is None:
+                return False
+            block[kind] = item
+        r.decisions = {**_decision_map(r), "inspection": block}
+    if r.status == "await_inspection" and _side_ready(_decision_map(r), "inspection", kinds):
+        _insp_move(db, r, "await_process", "sent_process", actor, None, {"report_id": getattr(report, "id", None)})
+        return True
+    return False
+
+
 @router.post("/inspection/{request_id}/decide")
 def inspection_decide(request_id: int, body: InspDecideIn, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
-    """Inspector and process each place the anode and the cathode on the segregation flowchart."""
+    """Inspection confirms first. Only then does the request enter the process cartable for the final decision."""
     r = _load_insp(db, request_id)
-    if r.status != "await_inspection":
-        raise HTTPException(409, "The anode and cathode decision is only open while inspection and process are both working")
-    if body.side not in ("inspection", "process"):
+    if body.side == "inspection":
+        if r.status != "await_inspection":
+            raise HTTPException(409, "Inspection confirms first. Process receives the request after that.")
+    elif body.side == "process":
+        if r.status != "await_process":
+            raise HTTPException(409, "Process confirms after inspection has sent the form")
+    else:
         raise HTTPException(400, "Choose inspection or process")
     if body.side not in _groups(db, user):
         raise HTTPException(403, "This decision belongs to the other group")
     kinds = _piece_kinds(r)
     block: dict = {}
+    report = db.get(models.InspectionReport, r.report_id) if r.report_id else None
     for kind in kinds:
         piece = body.anode if kind == "anode" else body.cathode
-        if piece is None:
+        if piece is None and body.side == "process":
             raise HTTPException(400, f"Choose the status of the {kind}")
-        block[kind] = _normalize_piece(piece, kind, body.side)
+        if body.side == "inspection":
+            typed = _piece_from_report(report, kind)
+            if typed is None and piece is not None and ((piece.xrf or "").strip() or (piece.problems or "").strip()):
+                typed = _normalize_piece(piece, kind, "inspection")
+            if typed is None:
+                raise HTTPException(400, f"Save the XRF value and the inspection comment for the {kind} on the Element Inspection form")
+            block[kind] = typed
+        else:
+            block[kind] = _normalize_piece(piece, kind, "process")
     r.decisions = {**_decision_map(r), body.side: block}
     r.updated_at = _now()
     _event(db, "inspection", r, "piece_decision", user, r.status, body.note, {"side": body.side, **block})
     _sync_inspection_segregation(db, r)
-    if not _finish_if_both(db, r, user):
+    if body.side == "inspection":
+        _hand_inspection_on(db, r, report, user)
+    elif not _finish_if_both(db, r, user):
         _notify(db, "inspection", r, user)
     db.commit()
     return _insp_detail(db, r, user)
@@ -3887,9 +3946,10 @@ def inspection_report_saved(db: Session, report: models.InspectionReport) -> Non
         if r.disassembly_date and day and day < r.disassembly_date:
             continue
         _attach_report(db, r, report.id, actor)
+        _hand_inspection_on(db, r, report, actor)
 
 
-# ------------------------------------------------------------------ assemble a new element (C-90 -> inspection/process -> cell)
+# ------------------------------------------------------------------ assemble a new element (C-90 confirms the form, then the cell)
 
 
 def _can_request_assemble(db: Session, user: models.User) -> bool:
@@ -4134,20 +4194,38 @@ def _ensure_air(db: Session, r: WfAssembleRequest) -> models.AssemblyInspectionR
 
 
 def _migrate_assemble_status(db: Session, r: WfAssembleRequest) -> bool:
-    """Old dual-accept step becomes: C-90 fills AIR, then inspection sign, then process sign."""
-    if r.status != "await_inspection":
+    """Old sign-off steps are gone: a filled report is ready in the shop, an empty one stays with C-90."""
+    if r.status not in ("await_inspection", "await_insp_sign", "await_proc_sign"):
         return False
     report = _air_for(db, r)
-    if not _air_filled(report):
-        r.status = "await_air"
-    elif not _air_signed(report, "insp"):
-        r.status = "await_insp_sign"
-    elif not _air_signed(report, "proc"):
-        r.status = "await_proc_sign"
-    else:
+    if _air_filled(report):
         r.status = "await_position"
+        _try_shop(db, r.element_nr, "ready", _System("Assemble"), "Inspection and process sign-off removed")
+    else:
+        r.status = "await_air"
     r.updated_at = _now()
     return True
+
+
+def release_removed_signoffs(db: Session) -> int:
+    """Move rows the plant already finished onto the new one-by-one steps.
+
+    A filled element inspection goes to process. An assemble report no longer waits for inspection or process signatures.
+    """
+    changed = 0
+    actor = _System("Workflow")
+    for row in db.query(WfAssembleRequest).filter(WfAssembleRequest.status.in_(("await_inspection", "await_insp_sign", "await_proc_sign"))):
+        if _migrate_assemble_status(db, row):
+            changed += 1
+    waiting = db.query(WfInspectionRequest).filter(
+        WfInspectionRequest.status == "await_inspection",
+        WfInspectionRequest.report_id.isnot(None),
+    )
+    for row in waiting:
+        report = db.get(models.InspectionReport, row.report_id)
+        if report is not None and _hand_inspection_on(db, row, report, actor):
+            changed += 1
+    return changed
 
 
 def _assemble_actions(db: Session, r: WfAssembleRequest, user: models.User) -> list[str]:
@@ -4157,10 +4235,6 @@ def _assemble_actions(db: Session, r: WfAssembleRequest, user: models.User) -> l
         acts.append("assemble")
     if r.status == "await_air" and _shop_approver(groups):
         acts.append("submit_air")
-    if r.status == "await_insp_sign" and "inspection" in groups:
-        acts += ["sign_insp", "reject_insp", "fail_test"]
-    if r.status == "await_proc_sign" and "process" in groups:
-        acts += ["sign_proc", "reject_proc", "fail_test"]
     if r.status == "await_position" and _shop_approver(groups):
         acts.append("position")
     if r.status == "await_disassembly" and _shop_approver(groups):
@@ -4298,7 +4372,7 @@ def _shop_process_plan(item: dict) -> tuple[str, str]:
     if state == "assembling":
         return "assemble", "await_air"
     if state == "awaiting_qc":
-        return "assemble", "await_insp_sign"
+        return "assemble", "await_position"
     if state == "awaiting_disassembly":
         return "cell", "await_disassembly"
     if state == "decommissioned":
@@ -4432,7 +4506,7 @@ def shop_change_blocked(db: Session, element_nr: str, *, kind: str) -> str | Non
     if asm is not None:
         return (
             f"Element {asm.element_nr} is on assemble request {asm.code}. "
-            "Sign, reject, or cancel that request. The shop board cannot skip inspection or process."
+            "C-90 confirms the Assembly Inspection Report and then chooses the cell. The shop board cannot skip that request."
         )
     if kind != "advance":
         return None
@@ -4633,15 +4707,15 @@ def assemble_stamp(request_id: int, body: AssembleStampIn, db: Session = Depends
 
 @router.post("/assemble/{request_id}/submit_air")
 def assemble_submit_air(request_id: int, body: NoteIn, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
-    """C-90 finished the Assembly Inspection Report; inspection must sign it next."""
+    """C-90 attached the Assembly Inspection Report. The element waits in the shop until a cell is chosen."""
     r = _load_assemble(db, request_id)
     _require_stage(db, user, "assemble", r.status, ("await_air",))
     report = _ensure_air(db, r)
     if not _air_filled(report):
         raise HTTPException(400, "Fill and save the Assembly Inspection Report first")
     _pin_air(r, report)
-    _try_shop(db, r.element_nr, "awaiting_qc", user, body.note)
-    _move(db, "assemble", r, "await_insp_sign", "submit_air", user, body.note, {"air_id": report.id})
+    _try_shop(db, r.element_nr, "ready", user, body.note)
+    _move(db, "assemble", r, "await_position", "submit_air", user, body.note, {"air_id": report.id})
     db.commit()
     svc.clear_cache()
     return _assemble_detail(db, r, user)
@@ -4779,7 +4853,7 @@ def assemble_decide_removed(request_id: int, db: Session = Depends(get_db), user
     _require_view(db, user, INSPECTION_VIEW_KEYS)
     raise HTTPException(
         409,
-        "Inspection and process no longer accept this request. Sign or reject the Assembly Inspection Report instead.",
+        "Inspection and process no longer sign this request. C-90 confirms the Assembly Inspection Report, then chooses the cell.",
     )
 
 

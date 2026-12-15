@@ -164,13 +164,13 @@ function statMatch(key: string, group: WfGroup | "all", row: WfSummary): boolean
   if (key === "await_position") return row.flow === "assemble" && row.status === "await_position";
   if (key === "await_shop") return row.flow === "cell" && row.status === "await_shop";
   if (key === "in_shop") return row.flow === "cell" && row.status === "in_shop";
-  if (key === "element_inspection") return row.flow === "inspection" && row.status === "await_inspection";
+  if (key === "element_inspection") {
+    return row.flow === "inspection" && row.status === (group === "process" ? "await_process" : "await_inspection");
+  }
   if (key === "coating_inspection") return row.flow === "coating" && row.status === "await_inspection";
   if (key === "await_inspection") {
-    if (group === "process") {
-      return (row.status === "await_inspection" && row.groups.includes("process")) || (row.flow === "assemble" && row.status === "await_proc_sign");
-    }
-    return (row.status === "await_inspection" && row.groups.includes("inspection")) || (row.flow === "assemble" && row.status === "await_insp_sign");
+    if (group === "process") return row.flow === "inspection" && row.status === "await_process";
+    return row.flow === "inspection" && row.status === "await_inspection";
   }
   if (key === "await_shutdown") return row.flow === "cell" && row.status === "await_shutdown";
   if (key === "await_company") return row.flow === "coating" && row.status === "await_company";

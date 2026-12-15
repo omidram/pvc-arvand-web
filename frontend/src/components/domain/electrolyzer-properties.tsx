@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { monitoringApi, type ElectrolyzerProperties } from "@/lib/endpoints";
 import { LoadingState, ErrorState } from "@/components/ui/spinner";
@@ -26,46 +27,60 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
+const HISTORY_PREVIEW = 8;
+
 function ElementTable({
   rows,
   empty,
+  when,
 }: {
   rows: ElectrolyzerProperties["recent_installs"];
   empty: string;
+  when: "commissioning_date" | "decommissioning_date";
 }) {
   const { t } = useI18n();
+  const [more, setMore] = useState(false);
   if (!rows.length) return <p className="psm-muted">{empty}</p>;
+  const shown = more ? rows : rows.slice(0, HISTORY_PREVIEW);
+  const dateLabel = when === "commissioning_date" ? t("fields.commissioningDate") : t("fields.decommissioningDate");
   return (
-    <div className="psm-elo-table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>{t("monitoring.elementNr")}</th>
-            <th>{t("monitoring.place")}</th>
-            <th>{t("fields.anodeNr")}</th>
-            <th>{t("fields.cathodeNr")}</th>
-            <th>{t("fields.membraneNr")}</th>
-            <th>{t("fields.assemblyDate")}</th>
-            <th>{t("monitoring.dol")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.id}>
-              <td>{row.element_nr || "—"}</td>
-              <td>
-                {row.position ? String(row.position).padStart(3, "0") : "—"}
-                {row.active ? ` · ${t("monitoring.partStatus.mounted")}` : ""}
-              </td>
-              <td>{row.anode_nr || "—"}</td>
-              <td>{row.cathode_nr || "—"}</td>
-              <td>{row.membrane_nr || "—"}</td>
-              <td>{formatDate(row.assembly_date) || "—"}</td>
-              <td>{row.dol_days ?? "—"}</td>
+    <div>
+      <div className="psm-elo-table-wrap" dir="ltr">
+        <table>
+          <thead>
+            <tr>
+              <th>{t("monitoring.elementNr")}</th>
+              <th>{t("monitoring.place")}</th>
+              <th>{dateLabel}</th>
+              <th>{t("fields.anodeNr")}</th>
+              <th>{t("fields.cathodeNr")}</th>
+              <th>{t("fields.membraneNr")}</th>
+              <th>{t("monitoring.dol")}</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {shown.map((row) => (
+              <tr key={row.id}>
+                <td>{row.element_nr || "—"}</td>
+                <td>
+                  {row.position ? String(row.position).padStart(3, "0") : "—"}
+                  {when === "commissioning_date" && row.active ? ` · ${t("monitoring.partStatus.mounted")}` : ""}
+                </td>
+                <td>{formatDate(row[when]) || "—"}</td>
+                <td>{row.anode_nr || "—"}</td>
+                <td>{row.cathode_nr || "—"}</td>
+                <td>{row.membrane_nr || "—"}</td>
+                <td>{row.dol_days ?? "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {rows.length > HISTORY_PREVIEW ? (
+        <button type="button" className="access-btn mt-2 text-[11px]" onClick={() => setMore((open) => !open)}>
+          {more ? t("monitoring.showLess") : t("monitoring.showMore")} ({rows.length})
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -213,11 +228,11 @@ export function ElectrolyzerPropertiesPanel({ name }: { name: string }) {
       </div>
 
       <Section title={t("monitoring.recentInstalls")}>
-        <ElementTable rows={data.recent_installs} empty={t("monitoring.noRecentInstalls")} />
+        <ElementTable rows={data.recent_installs} empty={t("monitoring.noRecentInstalls")} when="commissioning_date" />
       </Section>
 
       <Section title={t("monitoring.recentDismantles")}>
-        <ElementTable rows={data.recent_dismantles} empty={t("monitoring.noRecentDismantles")} />
+        <ElementTable rows={data.recent_dismantles} empty={t("monitoring.noRecentDismantles")} when="decommissioning_date" />
       </Section>
 
       <div className="psm-elo-grid">
