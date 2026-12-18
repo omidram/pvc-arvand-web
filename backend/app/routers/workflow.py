@@ -225,6 +225,11 @@ def _members(db: Session, groups: list[str]) -> set[int]:
     return found
 
 
+def _id_chunks(ids: list[int], size: int = 400):
+    for start in range(0, len(ids), size):
+        yield ids[start : start + size]
+
+
 def _title(flow: str, record: Any, db: Session) -> str:
     if flow == "purchase":
         return record.code
@@ -238,7 +243,11 @@ def _title(flow: str, record: Any, db: Session) -> str:
         return f"{record.code} · {record.element_nr or record.anode_nr or ''}".strip(" ·")
     if flow == "workorder":
         return f"{record.code} · {record.element_nr}"
-    codes = [p.code for p in db.query(WfCoatingPackage).filter_by(batch_id=record.id).order_by(WfCoatingPackage.seq)]
+    cached = db.info.get("pvc_packages")
+    if cached is not None and record.id in cached:
+        codes = [p.code for p in cached[record.id]]
+    else:
+        codes = [p.code for p in db.query(WfCoatingPackage).filter_by(batch_id=record.id).order_by(WfCoatingPackage.seq)]
     if not codes:
         return f"#{record.id}"
     return codes[0] if len(codes) == 1 else f"{codes[0]} … {codes[-1]}"
@@ -297,7 +306,12 @@ def _move(db: Session, flow: str, record: Any, to_status: str, action: str, acto
 
 
 def _company(db: Session, company_id: int | None) -> models.WhCompany | None:
-    return db.get(models.WhCompany, company_id) if company_id else None
+    if not company_id:
+        return None
+    cached = db.info.get("pvc_companies")
+    if cached is not None and company_id in cached:
+        return cached[company_id]
+    return db.get(models.WhCompany, company_id)
 
 
 def _delay(expected: date | None, actual: date) -> int | None:
@@ -409,6 +423,9 @@ def sla_config(db: Session) -> dict:
 
 
 def _stage_since(db: Session, flow: str, record: Any) -> datetime:
+    primed = db.info.get("pvc_sla")
+    if primed is not None and flow in primed:
+        return primed[flow].get((record.id, record.status)) or record.created_at
     ev = (
         db.query(WfEvent.created_at)
         .filter(WfEvent.flow == flow, WfEvent.record_id == record.id, WfEvent.to_status == record.status)
@@ -416,6 +433,120 @@ def _stage_since(db: Session, flow: str, record: Any) -> datetime:
         .first()
     )
     return ev[0] if ev else record.created_at
+
+
+def _prime_sla(db: Session, flow: str, records: list) -> None:
+    """One event read for the whole list. A query per row is what made the cartable poll stall every page."""
+    found: dict[tuple[int, str | None], datetime] = {}
+    best: dict[tuple[int, str | None], tuple] = {}
+    ids = [row.id for row in records]
+    for chunk in _id_chunks(ids):
+        if not chunk:
+            continue
+        for record_id, to_status, created_at, event_id in (
+            db.query(WfEvent.record_id, WfEvent.to_status, WfEvent.created_at, WfEvent.id)
+            .filter(WfEvent.flow == flow, WfEvent.record_id.in_(chunk))
+            .all()
+        ):
+            key = (record_id, to_status)
+            stamp = (created_at or datetime.min, event_id or 0)
+            prev = best.get(key)
+            if prev is None or stamp > prev:
+                best[key] = stamp
+                found[key] = created_at
+    db.info.setdefault("pvc_sla", {})[flow] = found
+
+
+def _remember_life(by_id: dict, by_nr: dict, el: models.Element) -> None:
+    by_id[el.id] = el
+    for key in (el.element_nr, compact_nr(el.element_nr)):
+        if not key:
+            continue
+        prev = by_nr.get(key)
+        if prev is None or _life_key(el) >= _life_key(prev):
+            by_nr[key] = el
+
+
+def _prime_reasons(db: Session, records: list) -> None:
+    """Load the Assembly Data rows the list needs, instead of one element lookup per request."""
+    ids = [row.element_id for row in records if getattr(row, "element_id", None)]
+    numbers = [str(row.element_nr) for row in records if getattr(row, "element_nr", None)]
+    by_id: dict[int, models.Element] = {}
+    by_nr: dict[str, models.Element] = {}
+    for chunk in _id_chunks(list(dict.fromkeys(ids))):
+        if chunk:
+            for el in db.query(models.Element).filter(models.Element.id.in_(chunk)).all():
+                _remember_life(by_id, by_nr, el)
+    missing = [nr for nr in dict.fromkeys(numbers) if nr not in by_nr and compact_nr(nr) not in by_nr]
+    for chunk in _id_chunks(missing):
+        if chunk:
+            for el in db.query(models.Element).filter(models.Element.element_nr.in_(chunk)).all():
+                _remember_life(by_id, by_nr, el)
+    still = [nr for nr in missing if nr not in by_nr and compact_nr(nr) not in by_nr]
+    if still:
+        wanted = {compact_nr(nr) for nr in still if compact_nr(nr)}
+        for el in db.query(models.Element).all():
+            if compact_nr(el.element_nr) in wanted:
+                _remember_life(by_id, by_nr, el)
+    db.info["pvc_reasons"] = {"id": by_id, "nr": by_nr}
+
+
+def _prime_coatings(db: Session, batches: list) -> None:
+    ids = [batch.id for batch in batches]
+    packages: dict[int, list] = {batch_id: [] for batch_id in ids}
+    for chunk in _id_chunks(ids):
+        if not chunk:
+            continue
+        for package in (
+            db.query(WfCoatingPackage)
+            .filter(WfCoatingPackage.batch_id.in_(chunk))
+            .order_by(WfCoatingPackage.seq)
+            .all()
+        ):
+            packages.setdefault(package.batch_id, []).append(package)
+    company_ids = list({batch.company_id for batch in batches if batch.company_id})
+    companies: dict[int, models.WhCompany] = {}
+    for chunk in _id_chunks(company_ids):
+        if chunk:
+            for company in db.query(models.WhCompany).filter(models.WhCompany.id.in_(chunk)).all():
+                companies[company.id] = company
+    db.info["pvc_packages"] = packages
+    db.info["pvc_companies"] = companies
+
+
+def _prime_purchases(db: Session, rows: list) -> None:
+    ids = [row.id for row in rows]
+    counts: dict[int, int] = {row_id: 0 for row_id in ids}
+    for chunk in _id_chunks(ids):
+        if not chunk:
+            continue
+        for purchase_id, total in (
+            db.query(WfPurchaseItem.purchase_id, func.count(WfPurchaseItem.id))
+            .filter(WfPurchaseItem.purchase_id.in_(chunk))
+            .group_by(WfPurchaseItem.purchase_id)
+            .all()
+        ):
+            counts[purchase_id] = int(total or 0)
+    company_ids = list({row.supplier_id for row in rows if row.supplier_id})
+    companies: dict[int, models.WhCompany] = dict(db.info.get("pvc_companies") or {})
+    for chunk in _id_chunks(company_ids):
+        if chunk:
+            for company in db.query(models.WhCompany).filter(models.WhCompany.id.in_(chunk)).all():
+                companies[company.id] = company
+    db.info["pvc_purchase_counts"] = counts
+    db.info["pvc_companies"] = companies
+
+
+def _prime_summaries(db: Session, flow: str, rows: list) -> None:
+    if not rows:
+        return
+    _prime_sla(db, flow, rows)
+    if flow in {"cell", "inspection"}:
+        _prime_reasons(db, rows)
+    elif flow == "coating":
+        _prime_coatings(db, rows)
+    elif flow == "purchase":
+        _prime_purchases(db, rows)
 
 
 def _promised(flow: str, record: Any) -> date | None:
@@ -450,7 +581,11 @@ def _sla_fields(db: Session, flow: str, record: Any, conf: dict | None = None) -
 
 def _coating_summary(db: Session, b: WfCoatingBatch, conf: dict | None = None) -> dict:
     co = _company(db, b.company_id)
-    packages = db.query(WfCoatingPackage).filter_by(batch_id=b.id).order_by(WfCoatingPackage.seq).all()
+    cached = db.info.get("pvc_packages")
+    if cached is not None and b.id in cached:
+        packages = cached[b.id]
+    else:
+        packages = db.query(WfCoatingPackage).filter_by(batch_id=b.id).order_by(WfCoatingPackage.seq).all()
     return {
         "flow": "coating",
         "id": b.id,
@@ -481,7 +616,11 @@ def _coating_summary(db: Session, b: WfCoatingBatch, conf: dict | None = None) -
 
 def _purchase_summary(db: Session, p: WfPurchase, conf: dict | None = None) -> dict:
     co = _company(db, p.supplier_id)
-    registered = db.query(func.count(WfPurchaseItem.id)).filter_by(purchase_id=p.id).scalar() or 0
+    cached_counts = db.info.get("pvc_purchase_counts")
+    if cached_counts is not None and p.id in cached_counts:
+        registered = cached_counts[p.id]
+    else:
+        registered = db.query(func.count(WfPurchaseItem.id)).filter_by(purchase_id=p.id).scalar() or 0
     return {
         "flow": "purchase",
         "id": p.id,
@@ -594,12 +733,29 @@ def _resume_parked_cell_requests(db: Session) -> None:
         return
     wanted = {compact_nr(r.element_nr) for r in rows if compact_nr(r.element_nr)}
     latest: dict[str, models.Element] = {}
-    for el in rows_of(db, models.Element):
+
+    def _keep_latest(el: models.Element) -> None:
         key = compact_nr(el.element_nr)
         if key not in wanted:
-            continue
+            return
         if key not in latest or _life_key(el) >= _life_key(latest[key]):
             latest[key] = el
+
+    ids = [r.element_id for r in rows if r.element_id]
+    numbers = [r.element_nr for r in rows if r.element_nr]
+    for chunk in _id_chunks(list(dict.fromkeys(ids))):
+        if chunk:
+            for el in db.query(models.Element).filter(models.Element.id.in_(chunk)).all():
+                _keep_latest(el)
+    for chunk in _id_chunks(list(dict.fromkeys(numbers))):
+        if chunk:
+            for el in db.query(models.Element).filter(models.Element.element_nr.in_(chunk)).all():
+                _keep_latest(el)
+    missing = wanted - set(latest)
+    if missing:
+        for el in db.query(models.Element).all():
+            if compact_nr(el.element_nr) in missing:
+                _keep_latest(el)
     manual = {
         compact_nr(st.element_nr): st
         for st in db.query(models.ElementShopState).all()
@@ -647,22 +803,32 @@ def _cartable(db: Session, user: models.User) -> list[dict]:
     c_status = [s for s, g in COATING_STAGES.items() if groups & set(g)]
     p_status = [s for s, g in PURCHASE_STAGES.items() if groups & set(g)]
     if c_status:
-        for b in db.query(WfCoatingBatch).filter(WfCoatingBatch.status.in_(c_status)).order_by(WfCoatingBatch.updated_at).all():
+        batches = db.query(WfCoatingBatch).filter(WfCoatingBatch.status.in_(c_status)).order_by(WfCoatingBatch.updated_at).all()
+        _prime_summaries(db, "coating", batches)
+        for b in batches:
             out.append(_coating_summary(db, b, conf))
     if p_status:
-        for p in db.query(WfPurchase).filter(WfPurchase.status.in_(p_status)).order_by(WfPurchase.updated_at).all():
+        purchases = db.query(WfPurchase).filter(WfPurchase.status.in_(p_status)).order_by(WfPurchase.updated_at).all()
+        _prime_summaries(db, "purchase", purchases)
+        for p in purchases:
             out.append(_purchase_summary(db, p, conf))
     r_status = [s for s, g in CELL_STAGES.items() if groups & set(g)]
     if r_status:
-        for r in db.query(WfCellRequest).filter(WfCellRequest.status.in_(r_status)).order_by(WfCellRequest.updated_at).all():
+        cells = db.query(WfCellRequest).filter(WfCellRequest.status.in_(r_status)).order_by(WfCellRequest.updated_at).all()
+        _prime_summaries(db, "cell", cells)
+        for r in cells:
             out.append(_cell_summary(db, r, conf))
     i_status = [s for s, g in INSPECTION_STAGES.items() if groups & set(g)]
     if i_status:
-        for r in db.query(WfInspectionRequest).filter(WfInspectionRequest.status.in_(i_status)).order_by(WfInspectionRequest.updated_at).all():
+        inspections = db.query(WfInspectionRequest).filter(WfInspectionRequest.status.in_(i_status)).order_by(WfInspectionRequest.updated_at).all()
+        _prime_summaries(db, "inspection", inspections)
+        for r in inspections:
             out.append(_insp_summary(db, r, conf))
     a_status = [s for s, g in ASSEMBLE_STAGES.items() if groups & set(g)]
     if a_status:
-        for r in db.query(WfAssembleRequest).filter(WfAssembleRequest.status.in_(a_status)).order_by(WfAssembleRequest.updated_at).all():
+        assemblies = db.query(WfAssembleRequest).filter(WfAssembleRequest.status.in_(a_status)).order_by(WfAssembleRequest.updated_at).all()
+        _prime_summaries(db, "assemble", assemblies)
+        for r in assemblies:
             out.append(_assemble_summary(db, r, conf))
     if "planner" in groups:
         from .work_orders import _summary as _wo_summary
@@ -1435,7 +1601,10 @@ def list_coating(
         if ids:
             clauses.append(WfCoatingBatch.id.in_(ids))
         query = query.filter(or_(*clauses))
-    return [_coating_summary(db, b) for b in query.limit(500).all()]
+    batches = query.limit(500).all()
+    conf = sla_config(db)
+    _prime_summaries(db, "coating", batches)
+    return [_coating_summary(db, b, conf) for b in batches]
 
 
 @router.get("/coating/{batch_id}")
@@ -1996,7 +2165,10 @@ def list_purchases(status: str | None = None, open_only: bool = False, db: Sessi
         q = q.filter(WfPurchase.status == status)
     if open_only:
         q = q.filter(WfPurchase.status.notin_(CLOSED))
-    return [_purchase_summary(db, p) for p in q.limit(500).all()]
+    rows = q.limit(500).all()
+    conf = sla_config(db)
+    _prime_summaries(db, "purchase", rows)
+    return [_purchase_summary(db, p, conf) for p in rows]
 
 
 @router.get("/purchase/{purchase_id}")
@@ -2327,9 +2499,15 @@ def _can_request_cell(db: Session, user: models.User) -> bool:
 
 def _plant_reason(db: Session, element_nr: str | None, element_id: int | None) -> str | None:
     """The Assembly Data decommission reason is the reason shown on cell and inspection requests."""
-    el = db.get(models.Element, element_id) if element_id else None
-    if el is None and element_nr:
-        el = _life_of(db, element_nr=element_nr)
+    primed = db.info.get("pvc_reasons")
+    if primed is not None:
+        el = primed["id"].get(element_id) if element_id else None
+        if el is None and element_nr:
+            el = primed["nr"].get(element_nr) or primed["nr"].get(compact_nr(element_nr))
+    else:
+        el = db.get(models.Element, element_id) if element_id else None
+        if el is None and element_nr:
+            el = _life_of(db, element_nr=element_nr)
     text = (el.decommission_reason or "").strip() if el is not None else ""
     return text[:800] or None
 
@@ -2628,7 +2806,10 @@ def list_cell_requests(
     if element_nr:
         key = compact_nr(element_nr)
         rows = [r for r in rows if compact_nr(r.element_nr) == key]
-    return [_cell_summary(db, r) for r in rows[:500]]
+    rows = rows[:500]
+    conf = sla_config(db)
+    _prime_summaries(db, "cell", rows)
+    return [_cell_summary(db, r, conf) for r in rows]
 
 
 @router.get("/cell/{request_id}")
@@ -3354,11 +3535,15 @@ def _life_of(db: Session, element_nr: str | None = None, kind: str | None = None
     """Latest Assembly Data row of an element, or the latest one an anode / cathode was mounted in."""
     E = models.Element
     if element_nr:
-        key = compact_nr(element_nr)
-        rows = [e for e in db.query(E).filter(func.upper(func.replace(E.element_nr, " ", "")) == key)]
+        rows = db.query(E).filter(E.element_nr == element_nr).all()
+        if not rows:
+            key = compact_nr(element_nr)
+            rows = db.query(E).filter(func.upper(func.replace(E.element_nr, " ", "")) == key).all()
     elif kind and serial:
         col = E.anode_nr if kind == "anode" else E.cathode_nr
-        rows = db.query(E).filter(func.upper(func.replace(col, " ", "")) == compact_nr(serial)).all()
+        rows = db.query(E).filter(col == serial).all()
+        if not rows:
+            rows = db.query(E).filter(func.upper(func.replace(col, " ", "")) == compact_nr(serial)).all()
     else:
         return None
     return max(rows, key=svc._life_key) if rows else None
@@ -3439,8 +3624,10 @@ def list_inspection_requests(
     if serial:
         key = compact_nr(serial)
         rows = [r for r in rows if key in {compact_nr(r.element_nr), compact_nr(r.anode_nr), compact_nr(r.cathode_nr)}]
+    rows = rows[:500]
     conf = sla_config(db)
-    return [_insp_summary(db, r, conf) for r in rows[:500]]
+    _prime_summaries(db, "inspection", rows)
+    return [_insp_summary(db, r, conf) for r in rows]
 
 
 @router.get("/inspection/deposits")
@@ -4670,6 +4857,7 @@ def list_assemble_requests(
         dirty = _migrate_assemble_status(db, r) or dirty
     if dirty:
         db.commit()
+    _prime_summaries(db, "assemble", rows)
     return [_assemble_summary(db, r, conf) for r in rows]
 
 

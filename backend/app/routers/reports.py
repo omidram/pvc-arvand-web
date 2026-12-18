@@ -54,6 +54,15 @@ def _voltage_filter(query, electrolyzer: str | None):
 
 
 def _voltage_stats(db: Session, electrolyzer: str | None) -> tuple[dict | None, list[dict], int]:
+    """Count, mean and outliers in SQL. The unfiltered plant total is reused for a minute."""
+    if electrolyzer:
+        return _voltage_stats_compute(db, electrolyzer)
+    from ..read_cache import get_or_compute
+
+    return get_or_compute("report-voltage", 60, lambda: _voltage_stats_compute(db, None))
+
+
+def _voltage_stats_compute(db: Session, electrolyzer: str | None) -> tuple[dict | None, list[dict], int]:
     """Count, mean and outliers in SQL. Loading every cell voltage into Python stalls the page."""
     column = models.VoltageReading.standardized_voltage
     count, average, low, high, total, total_sq = _voltage_filter(

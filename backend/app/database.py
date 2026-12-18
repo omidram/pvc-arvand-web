@@ -205,6 +205,12 @@ _HOT_INDEXES = (
     ("anodes", "ix_anodes_anode_nr", "(anode_nr)"),
     ("cathodes", "ix_cathodes_cathode_nr", "(cathode_nr)"),
     ("membranes", "ix_membranes_membrane_nr", "(membrane_nr)"),
+    ("wf_events", "ix_wf_events_flow_record", "(flow, record_id)"),
+    ("wf_cell_requests", "ix_wf_cell_status", "(status)"),
+    ("wf_inspection_requests", "ix_wf_insp_status", "(status)"),
+    ("wf_assemble_requests", "ix_wf_asm_status", "(status)"),
+    ("wf_coating_batches", "ix_wf_coating_status", "(status)"),
+    ("wf_purchases", "ix_wf_purchase_status", "(status)"),
 )
 
 

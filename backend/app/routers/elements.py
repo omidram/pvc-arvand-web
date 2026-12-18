@@ -54,6 +54,27 @@ def _dol_shutdowns(db: Session, obj: models.Element, windows=None):
     return shutdowns_affecting(windows if windows is not None else load_shutdown_windows(db), obj.electrolyzer)
 
 
+_ELEMENT_LIST_FIELDS = tuple(
+    name for name in schemas.ElementRead.model_fields if name not in {"id", "computed_dol_days", "status"}
+)
+
+
+def _element_list_row(obj: models.Element, shutdowns=None) -> dict:
+    """Plain row for the sheet. Building a pydantic model per Assembly Data line stalls the page."""
+    row = {name: getattr(obj, name) for name in _ELEMENT_LIST_FIELDS}
+    row["id"] = obj.id
+    row["computed_dol_days"] = element_dol(obj, shutdowns=shutdowns)
+    if obj.disassembly_date:
+        row["status"] = "disassembled"
+    elif obj.decommissioning_date:
+        row["status"] = "decommissioned"
+    elif obj.commissioning_date or obj.assembly_date:
+        row["status"] = "active"
+    else:
+        row["status"] = "planned"
+    return row
+
+
 def _enrich(obj: models.Element, shutdowns=None, last_assembly=None) -> schemas.ElementRead:
     read = schemas.ElementRead.model_validate(obj)
     read.computed_dol_days = element_dol(obj, shutdowns=shutdowns, last_assembly=last_assembly)
@@ -256,7 +277,7 @@ def _reject_occupied_cell(db: Session, obj: models.Element) -> None:
         )
 
 
-@router.get("", response_model=list[schemas.ElementRead])
+@router.get("")
 def list_elements(
     q: str | None = Query(default=None),
     electrolyzer: str | None = None,
@@ -293,14 +314,25 @@ def list_elements(
         query = query.filter(models.Element.group_nr == group_nr)
     if active_only:
         query = query.filter(models.Element.disassembly_date.is_(None))
-    items = (
-        query.order_by(cast(models.Element.element_nr, Integer).desc(), models.Element.id.desc())
-        .offset(skip)
-        .limit(limit)
-        .all()
+    # CAST(element_nr) cannot use the number index. The Assembly Data sheet asks for
+    # every row and sorts in the browser, so a large page is ordered by id.
+    order = (
+        (models.Element.id.desc(),)
+        if limit > 500
+        else (cast(models.Element.element_nr, Integer).desc(), models.Element.id.desc())
     )
+    items = query.order_by(*order).offset(skip).limit(limit).all()
     windows = load_shutdown_windows(db)
-    return [_enrich(i, shutdowns=_dol_shutdowns(db, i, windows)) for i in items]
+    by_electrolyzer: dict[str | None, list] = {}
+    out = []
+    for item in items:
+        key = item.electrolyzer
+        shutdowns = by_electrolyzer.get(key)
+        if shutdowns is None:
+            shutdowns = shutdowns_affecting(windows, key)
+            by_electrolyzer[key] = shutdowns
+        out.append(_element_list_row(item, shutdowns))
+    return out
 
 
 @router.get("/export.meta", include_in_schema=False)

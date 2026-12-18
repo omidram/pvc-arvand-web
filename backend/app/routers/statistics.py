@@ -63,7 +63,8 @@ def dashboard(db: Session = Depends(get_db)):
             "shutdowns": _safe_count(db, models.Shutdown),
             "inspections": _safe_count(db, models.InspectionReport),
             "analysis_samples": _safe_count(db, models.AnalysisSample),
-            "voltage_readings": _safe_count(db, models.VoltageReading),
+            # COUNT(*) on the voltage history stalls every page that polls this dashboard.
+            "voltage_readings": db.query(func.max(models.VoltageReading.id)).scalar() or 0,
         }
 
     try:
@@ -96,6 +97,12 @@ def dashboard_card_history(
 @router.get("/dol-by-membrane-type", dependencies=[Depends(require_form_access("statistics"))])
 def dol_by_membrane_type(db: Session = Depends(get_db)):
     """Access Membrane Statistics (frmStatistikMembran / DOL) layout."""
+    from ..read_cache import get_or_compute
+
+    return get_or_compute("dol-by-membrane", 60, lambda: _dol_by_membrane_type(db))
+
+
+def _dol_by_membrane_type(db: Session) -> list:
     elements = db.query(models.Element).filter(models.Element.membrane_type.isnot(None)).all()
     windows = load_shutdown_windows(db)
     grouped: dict[str, dict] = {}

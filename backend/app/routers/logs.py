@@ -104,7 +104,13 @@ def list_logs(
         date_from=date_from,
         date_to=date_to,
     )
-    total = query.count()
+    filtered = any(value not in (None, "") for value in (q, action, username, resource, success, date_from, date_to))
+    if filtered:
+        total = query.count()
+    else:
+        from ..read_cache import get_or_compute
+
+        total = get_or_compute("audit-log-count", 30, lambda: db.query(models.AuditLog.id).count())
     rows = query.order_by(models.AuditLog.id.desc()).offset(skip).limit(limit).all()
     return schemas.AuditLogListResponse(
         total=total,
