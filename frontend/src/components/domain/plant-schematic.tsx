@@ -93,7 +93,7 @@ function StatusGauge({
         const a = -Math.PI * 0.75 + Math.PI * 1.5 * (100 / 150);
         return <line className="psm-gauge-mark" x1={39 + 29.5 * Math.cos(a)} y1={39 + 29.5 * Math.sin(a)} x2={39 + 37 * Math.cos(a)} y2={39 + 37 * Math.sin(a)} />;
       })()}
-      <text className="psm-gauge-pct" x="39" y="41" textAnchor="middle">
+      <text className="psm-gauge-pct" x="39" y="41" textAnchor="middle" fill={ratio == null ? "#64748b" : toneColor}>
         {ratio == null ? "—" : `${Math.round(ratio)}%`}
       </text>
       <text className="psm-gauge-cap" x="39" y="50" textAnchor="middle">

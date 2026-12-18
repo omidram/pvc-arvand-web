@@ -1022,6 +1022,18 @@ def _code(prefix: str, day: date, seq: int) -> str:
     return f"{prefix}-{day:%Y%m%d}-{seq:04d}"
 
 
+def _insp_code(prefix: str, day: date, seq: int, el: models.Element | None) -> str:
+    """A dismantled cell keeps the electrolyzer it came from: DS-C2-YYYYMMDD-seq.
+
+    A piece that never sat on a cell (a failed shop test, for example) stays DS-YYYYMMDD-seq.
+    """
+    if prefix == "DS" and el is not None:
+        name = format_electrolyzer_name(el.electrolyzer)
+        if name and str(el.position or "").strip():
+            return f"DS-{name}-{day:%Y%m%d}-{seq:04d}"
+    return _code(prefix, day, seq)
+
+
 def _clean_lines(lines: list[CoatingLineIn], kind: str, index: dict[str, str], unknown: list[str]) -> list[dict]:
     out = []
     for line in lines:
@@ -3347,7 +3359,7 @@ def _new_insp(
     prefix = "DS" if prefix == "DS" else "IN"
     seq = _next_seq(db, WfInspectionRequest.seq)
     r = WfInspectionRequest(
-        code=_code(prefix, date.today(), seq),
+        code=_insp_code(prefix, date.today(), seq, el),
         seq=seq,
         status=status,
         element_nr=(str(el.element_nr) if el is not None and el.element_nr else element_nr or None),
@@ -4602,8 +4614,6 @@ def create_assemble_request(body: AssembleCreateIn, db: Session = Depends(get_db
     membrane = (body.membrane_nr or "").strip()
     if not anode or not cathode:
         raise HTTPException(400, "Choose the anode and the cathode from assembly stock")
-    if not membrane:
-        raise HTTPException(400, "Choose the membrane number")
     membrane_type = (body.membrane_type or "").strip()
     if not membrane_type:
         raise HTTPException(400, "Choose the membrane type")
@@ -4629,7 +4639,7 @@ def create_assemble_request(body: AssembleCreateIn, db: Session = Depends(get_db
         element_nr=element_nr,
         anode_nr=a_row["serial"],
         cathode_nr=c_row["serial"],
-        membrane_nr=membrane[:50],
+        membrane_nr=membrane[:50] or None,
         membrane_type=membrane_type[:100],
         anode_source=a_row.get("source"),
         cathode_source=c_row.get("source"),

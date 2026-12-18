@@ -10,7 +10,6 @@ export const ELEMENT_REQUIRED = [
   "group_nr",
   "anode_nr",
   "cathode_nr",
-  "membrane_nr",
   "assembly_date",
 ] as const;
 export const ANODE_REQUIRED = ["anode_nr", "manufacturer", "coating", "received_date"] as const;

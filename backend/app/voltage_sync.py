@@ -28,12 +28,6 @@ from .plant_import import _time_label, parse_voltage_excel
 logger = logging.getLogger("pvc_arvand.voltage_sync")
 _voltage_indexes_ready = False
 
-# 17 Aban 1405. These two left service that day; later sheet rows are not operating data.
-OUT_OF_SERVICE_FROM = {
-    "E1": datetime(2026, 11, 8),
-    "H2": datetime(2026, 11, 8),
-}
-
 DEFAULT_WATCH_SUBDIR = "ariaorms_exports"
 _EXCEL_SUFFIXES = {".xlsx", ".xls", ".xlsm"}
 _EL_FROM_NAME = re.compile(r"(?:ELECTROLYZER|EL)[_\s\-]*(?P<el>[A-Za-z]+\d*)", re.I)
@@ -94,17 +88,6 @@ def ensure_voltage_indexes(db: Session) -> None:
             db.rollback()
             return
     commit_db(db)
-
-
-def _out_of_service(name: str, stamp: str) -> bool:
-    cutoff = OUT_OF_SERVICE_FROM.get((name or "").strip().upper())
-    if cutoff is None or not stamp:
-        return False
-    try:
-        day = datetime.strptime(stamp[:10], "%Y-%m-%d")
-    except ValueError:
-        return False
-    return day >= cutoff
 
 
 def _as_midnight(value: str | datetime | None, fallback: datetime) -> str:
@@ -218,8 +201,6 @@ def apply_parsed_voltage(
         if not row_day and len(parsed.get("dates") or []) > 1:
             continue
         stamp = _as_midnight(row_day, date_val)
-        if _out_of_service(item_el, stamp):
-            continue
         row_payload.append(
             {
                 "electrolyzer": item_el,
@@ -255,11 +236,7 @@ def apply_parsed_voltage(
         if not slot_day and len(parsed.get("dates") or []) > 1:
             continue
         slot_day = slot_day or date_val.date().isoformat()
-        if _out_of_service(el, str(slot_day)):
-            continue
         stamp = _as_midnight(slot_day, date_val)
-        if _out_of_service(el, stamp):
-            continue
         times_in_file.add(tlabel)
         dates_in_file.add(stamp[:10])
         norm_rows.append(

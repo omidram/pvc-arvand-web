@@ -159,7 +159,7 @@ export function AssembleStartForm({
       className={compact ? "ewc-start-form" : "wh-form"}
       onSubmit={(e) => {
         e.preventDefault();
-        if (!form.membrane_nr.trim() || !form.membrane_type) return;
+        if (!form.membrane_type) return;
         create.mutate();
       }}
     >
@@ -194,7 +194,6 @@ export function AssembleStartForm({
             list="asm-membrane-serials"
             value={form.membrane_nr}
             onChange={(e) => setForm({ ...form, membrane_nr: e.target.value })}
-            required
           />
           <datalist id="asm-membrane-serials">
             {serialChoices.map((nr) => (
@@ -215,7 +214,7 @@ export function AssembleStartForm({
           <input value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
         </label>
       </div>
-      <button type="submit" className="wf-btn is-primary" disabled={create.isPending || !form.anode_nr || !form.cathode_nr || !form.membrane_type || !form.membrane_nr.trim()}>
+      <button type="submit" className="wf-btn is-primary" disabled={create.isPending || !form.anode_nr || !form.cathode_nr || !form.membrane_type}>
         <Plus size={14} /> {t("wf.asm.create")}
       </button>
       {create.error ? <div className="wf-alert">{(create.error as Error).message}</div> : null}

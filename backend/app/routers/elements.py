@@ -14,9 +14,11 @@ from ..assembly_integrity import (
     apply_repairs,
     close_all_superseded,
     close_superseded_by,
+    bluestar_twin,
     find_same_installation,
     is_open,
     occupant_of_cell,
+    position_int,
     plan_repairs,
     summarize,
 )
@@ -195,6 +197,51 @@ def _reject_same_installation(db: Session, obj: models.Element) -> None:
                 f"{other.electrolyzer} / {other.position}, anode {other.anode_nr}, cathode {other.cathode_nr})."
             ),
         )
+
+
+def _reject_renamed_element(previous: str | None, current: str | None) -> None:
+    """The number is the cell's identity. Renaming it in Assembly Data erases where it used to be."""
+    old = compact_nr(previous)
+    new = compact_nr(current)
+    if old and new and old != new:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Assembly Data cannot rename element {previous} to {current}. "
+                "Move it through the cell-shop request so the old number keeps its history."
+            ),
+        )
+
+
+def _reject_duplicate_open_number(db: Session, obj: models.Element) -> None:
+    """Two open cells must not share one element number. L2 and M2 may both carry the same Blue Star number."""
+    if not is_open(obj):
+        return
+    key = compact_nr(obj.element_nr)
+    if not key:
+        return
+    rows = db.query(models.Element).filter(func.upper(func.replace(models.Element.element_nr, " ", "")) == key).all()
+    for other in rows:
+        if other.id == obj.id or not is_open(other) or bluestar_twin(obj, other):
+            continue
+        place = f"{other.electrolyzer}-{other.position}" if other.electrolyzer else "another cell"
+        raise HTTPException(
+            status_code=409,
+            detail=f"Element {obj.element_nr} is already open on {place}. Two cells cannot share one number.",
+        )
+
+
+def _reject_flow_move(db: Session, obj: models.Element, previous_nr: str | None, previous_el: str | None, previous_pos: str | None) -> None:
+    """An open request owns the move. Assembly Data must not shift the cell to another electrolyzer or position."""
+    from ..plant_topology import format_electrolyzer_name
+    from .workflow import element_delete_blocked
+
+    moved = format_electrolyzer_name(obj.electrolyzer) != format_electrolyzer_name(previous_el) or position_int(obj.position) != position_int(previous_pos)
+    if not moved:
+        return
+    held = element_delete_blocked(db, previous_nr) or element_delete_blocked(db, obj.element_nr)
+    if held:
+        raise HTTPException(status_code=409, detail=held)
 
 
 def _reject_occupied_cell(db: Session, obj: models.Element) -> None:
@@ -752,7 +799,6 @@ ELEMENT_REQUIRED = [
     "group_nr",
     "anode_nr",
     "cathode_nr",
-    "membrane_nr",
     "assembly_date",
 ]
 
@@ -804,6 +850,7 @@ def create_element(payload: schemas.ElementBase, db: Session = Depends(get_db), 
     obj = models.Element(**data)
     _reject_same_installation(db, obj)
     _reject_occupied_cell(db, obj)
+    _reject_duplicate_open_number(db, obj)
     db.add(obj)
     _sync_saved_element(db, obj)
     db.flush()
@@ -824,6 +871,7 @@ def update_element(item_id: int, payload: schemas.ElementBase, db: Session = Dep
     if not obj:
         raise HTTPException(status_code=404, detail="Not found")
     had_decommission, had_disassembly = obj.decommissioning_date is not None, obj.disassembly_date is not None
+    previous_nr, previous_el, previous_pos = obj.element_nr, obj.electrolyzer, obj.position
     data = payload.model_dump(exclude_unset=True)
     _apply_defined_group(db, data, obj)
     _check_required(data, obj)
@@ -833,6 +881,9 @@ def update_element(item_id: int, payload: schemas.ElementBase, db: Session = Dep
         data["position"] = _normalize_position(data.get("position"))
     for key, value in data.items():
         setattr(obj, key, value)
+    _reject_renamed_element(previous_nr, obj.element_nr)
+    _reject_duplicate_open_number(db, obj)
+    _reject_flow_move(db, obj, previous_nr, previous_el, previous_pos)
     _reject_same_installation(db, obj)
     _reject_occupied_cell(db, obj)
     _sync_saved_element(db, obj)

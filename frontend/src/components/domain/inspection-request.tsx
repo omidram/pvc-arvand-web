@@ -541,30 +541,37 @@ function InspectionBody({ d, t }: { d: InspectionRequestDetail; t: T }) {
         </section>
       ) : null}
 
-      {open || d.decisions?.inspection || d.decisions?.process ? (
+      {open || d.decisions?.inspection || d.report ? (
         <section className="wf-section">
-          <h4>{t("wf.insp.parallelTitle")}</h4>
+          <h4>{t("wf.group.inspection")}</h4>
           <p className="wh-subdesc">{t("wf.insp.parallelHint")}</p>
           <div className="wh-facts wf-facts">
-            <Fact label={t("wf.group.inspection")}>{sideLabel(d, "inspection", t)}</Fact>
-            <Fact label={t("wf.group.process")}>{sideLabel(d, "process", t)}</Fact>
+            <Fact label={t("wf.group.inspection")}>
+              <span dir="auto" style={{ unicodeBidi: "plaintext" }}>{sideLabel(d, "inspection", t)}</span>
+            </Fact>
           </div>
+          {d.report ? (
+            <div className="wf-insp-cell">
+              <Link className="wf-link" href={`/inspections?id=${d.report.id}`} target="_blank">
+                <ClipboardCheck size={14} /> {d.report.element_nr || `#${d.report.id}`} · {formatDate(d.report.date)} · {d.report.inspector || "—"}
+              </Link>
+              <button type="button" className="wf-link" onClick={() => void workflowApi.downloadInspectionPdf(d.report!)}>
+                <FileText size={14} /> PDF
+              </button>
+            </div>
+          ) : null}
           {acts.includes("decide_inspection") ? <PieceDecision d={d} side="inspection" t={t} onDone={done} /> : null}
-          {acts.includes("decide_process") ? <PieceDecision d={d} side="process" t={t} onDone={done} /> : null}
         </section>
       ) : null}
 
-      {d.report ? (
+      {open || d.decisions?.process ? (
         <section className="wf-section">
-          <h4>{t("wf.insp.formTitle")}</h4>
-          <div className="wf-insp-cell">
-            <Link className="wf-link" href={`/inspections?id=${d.report.id}`} target="_blank">
-              <ClipboardCheck size={14} /> {d.report.element_nr || `#${d.report.id}`} · {formatDate(d.report.date)} · {d.report.inspector || "—"}
-            </Link>
-            <button type="button" className="wf-link" onClick={() => void workflowApi.downloadInspectionPdf(d.report!)}>
-              <FileText size={14} /> PDF
-            </button>
+          <h4>{t("wf.group.process")}</h4>
+          <p className="wh-subdesc">{t("wf.insp.processNext")}</p>
+          <div className="wh-facts wf-facts">
+            <Fact label={t("wf.group.process")}>{sideLabel(d, "process", t)}</Fact>
           </div>
+          {acts.includes("decide_process") ? <PieceDecision d={d} side="process" t={t} onDone={done} /> : null}
         </section>
       ) : null}
 
