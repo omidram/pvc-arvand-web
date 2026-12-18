@@ -397,20 +397,33 @@ export function WorkOrderPanel() {
       if (activeId) return workOrdersApi.update(activeId, payload);
       return workOrdersApi.create(payload);
     },
+    onSuccess: (saved) => {
+      refreshWarehouseData(qc);
+      void qc.invalidateQueries({ queryKey: ["wo"] });
+      setCreating(false);
+      setActiveId(saved.id);
+      router.replace(`/work-orders?id=${saved.id}`);
+    },
+  });
+
+  const completeMut = useMutation({
+    mutationFn: async () => {
+      const payload = toWrite(form);
+      if (!payload.element_nr) throw new Error(t("wo.needElement"));
+      let id = activeId;
+      if (!id) {
+        id = (await workOrdersApi.create(payload)).id;
+      } else {
+        await workOrdersApi.update(id, payload);
+      }
+      return workOrdersApi.complete(id);
+    },
     onSuccess: () => {
       refreshWarehouseData(qc);
       void qc.invalidateQueries({ queryKey: ["wo"] });
       setCreating(false);
       setActiveId(null);
       router.replace("/work-orders");
-    },
-  });
-
-  const completeMut = useMutation({
-    mutationFn: () => workOrdersApi.complete(activeId!),
-    onSuccess: () => {
-      refreshWarehouseData(qc);
-      void qc.invalidateQueries({ queryKey: ["wo"] });
     },
   });
 
@@ -462,8 +475,9 @@ export function WorkOrderPanel() {
   if (list.isError) return <ErrorState message={(list.error as Error).message} />;
 
   const open = creating || !!activeId;
-  const closed = detail.data?.status === "completed" || detail.data?.status === "cancelled";
-  const formEditable = canWrite && !closed && (creating || !!activeId);
+  const cancelled = detail.data?.status === "cancelled";
+  const finished = cancelled || detail.data?.status === "completed";
+  const formEditable = canWrite && !cancelled && (creating || !!activeId);
 
   return (
     <div className="wo">
@@ -545,17 +559,20 @@ export function WorkOrderPanel() {
                 <Button type="button" onClick={() => saveMut.mutate()} disabled={saveMut.isPending}>
                   {t("common.save")}
                 </Button>
-                {activeId && !closed ? (
+                {!finished ? (
                   <>
-                    <Button type="button" variant="secondary" onClick={() => completeMut.mutate()} disabled={completeMut.isPending}>
+                    <Button type="button" variant="secondary" onClick={() => completeMut.mutate()} disabled={completeMut.isPending || saveMut.isPending}>
                       {t("wo.complete")}
                     </Button>
-                    <Button type="button" variant="ghost" onClick={() => cancelMut.mutate()} disabled={cancelMut.isPending}>
-                      {t("wo.cancel")}
-                    </Button>
+                    {activeId ? (
+                      <Button type="button" variant="ghost" onClick={() => cancelMut.mutate()} disabled={cancelMut.isPending}>
+                        {t("wo.cancel")}
+                      </Button>
+                    ) : null}
                   </>
                 ) : null}
                 {saveMut.isError ? <ErrorState message={(saveMut.error as Error).message} /> : null}
+                {completeMut.isError ? <ErrorState message={(completeMut.error as Error).message} /> : null}
               </div>
             ) : null}
           </>

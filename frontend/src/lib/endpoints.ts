@@ -961,6 +961,8 @@ export const logsApi = {
   }): Promise<T.AuditLogListResponse> => (await apiClient.get("/logs", { params })).data,
   meta: async (): Promise<{ actions: string[]; resources: string[] }> => (await apiClient.get("/logs/meta")).data,
   get: async (id: number): Promise<T.AuditLog> => (await apiClient.get(`/logs/${id}`)).data,
+  restore: async (id: number): Promise<{ ok: boolean; restored: string | string[]; skipped?: string[] }> =>
+    (await apiClient.post(`/logs/${id}/restore`)).data,
 };
 
 // ---------------------------------------------------------------- Work activity (who did what)

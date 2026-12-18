@@ -36,18 +36,16 @@ const toMin = (t: unknown) => {
   return m ? Number(m[1]) * 60 + Number(m[2]) : null;
 };
 
-/** "جمع نفرساعت" of the required-jobs tab: Σ persons × hours. */
+/** Hours are already the summed person-hours of that job. Do not multiply by the headcount again. */
 export function jobTotals(rows: WoLaborLine[]) {
   let persons = 0;
   let hours = 0;
-  let manHours = 0;
   for (const r of rows) {
     const d = (r.data || {}) as Data;
     persons += num(d.persons);
     hours += num(d.hours);
-    manHours += num(d.persons) * num(d.hours);
   }
-  return { persons, hours, manHours };
+  return { persons, hours, manHours: hours };
 }
 
 export function actualTotal(rows: WoLaborLine[]) {

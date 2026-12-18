@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, ScrollText, Shield } from "lucide-react";
 import { logsApi } from "@/lib/endpoints";
 import type { AuditLog } from "@/lib/types";
@@ -15,6 +15,7 @@ import { DataTable, type Column } from "@/components/ui/data-table";
 import { ErrorState, Spinner } from "@/components/ui/spinner";
 import { useI18n } from "@/lib/i18n/context";
 import { useAuth } from "@/lib/auth/context";
+import { appConfirm } from "@/lib/dialog";
 import { formatDateTime } from "@/lib/utils";
 
 const ACTION_COLORS: Record<string, "violet" | "cyan" | "emerald" | "rose" | "amber" | "slate"> = {
@@ -43,6 +44,7 @@ function JsonBlock({ value, label }: { value: unknown; label: string }) {
 export default function LogsPage() {
   const { t } = useI18n();
   const { isAdmin } = useAuth();
+  const qc = useQueryClient();
   const [q, setQ] = useState("");
   const [action, setAction] = useState("");
   const [resource, setResource] = useState("");
@@ -50,6 +52,13 @@ export default function LogsPage() {
   const [successFilter, setSuccessFilter] = useState<"" | "true" | "false">("");
   const [skip, setSkip] = useState(0);
   const [selected, setSelected] = useState<AuditLog | null>(null);
+  const restore = useMutation({
+    mutationFn: (id: number) => logsApi.restore(id),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["logs"] });
+      setSelected(null);
+    },
+  });
   const limit = 100;
 
   const metaQuery = useQuery({
@@ -301,6 +310,23 @@ export default function LogsPage() {
             <JsonBlock value={selected.before_data} label={t("logs.before")} />
             <JsonBlock value={selected.after_data} label={t("logs.after")} />
             <JsonBlock value={selected.request_body} label={t("logs.requestBody")} />
+            {selected.action === "update" || selected.action === "delete" ? (
+              <div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={restore.isPending}
+                  onClick={() => {
+                    void appConfirm(t("logs.restoreConfirm")).then((ok) => {
+                      if (ok && selected) restore.mutate(selected.id);
+                    });
+                  }}
+                >
+                  {t("logs.restore")}
+                </Button>
+                {restore.isError ? <ErrorState message={(restore.error as Error).message} /> : null}
+              </div>
+            ) : null}
             {selected.user_agent ? (
               <p className="text-[var(--win-muted)]">
                 <span className="font-bold">{t("logs.userAgent")}:</span> {selected.user_agent}

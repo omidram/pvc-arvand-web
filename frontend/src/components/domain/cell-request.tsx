@@ -593,7 +593,7 @@ function CellActions({ d, t }: { d: CellRequestDetail; t: T }) {
 
   return (
     <>
-      {acts.includes("edit") || stepActs.length ? (
+      {acts.includes("edit") || acts.includes("reject") || stepActs.length ? (
         <section className="wf-actions">
           <h4>{t("wf.yourStep")}</h4>
           {acts.includes("edit") ? <RequestEditForm d={d} t={t} /> : null}
@@ -717,9 +717,14 @@ function CellActions({ d, t }: { d: CellRequestDetail; t: T }) {
             </div>
           ) : null}
           <label className="ed-filters">
-            <span className="text-xs font-bold">{needsReason && acts.includes("cancel") ? t("wf.cancelReason") : t("elDash.note")}</span>
-            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={needsReason && acts.includes("cancel") ? t("wf.cancelReason") : t("elDash.noteHint")} />
+            <span className="text-xs font-bold">{needsReason && acts.includes("cancel") ? t("wf.cancelReason") : acts.includes("reject") ? t("wf.asm.rejectHint") : t("elDash.note")}</span>
+            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={needsReason && acts.includes("cancel") ? t("wf.cancelReason") : acts.includes("reject") ? t("wf.asm.rejectHint") : t("elDash.noteHint")} />
           </label>
+          {acts.includes("reject") ? (
+            <button type="button" className="wf-btn is-bad" disabled={run.isPending || !note.trim()} onClick={() => go("reject")}>
+              <Ban size={14} /> {t("cellReq.rejectBack")}
+            </button>
+          ) : null}
           {acts.includes("cancel") ? (
             <button type="button" className="wf-btn is-bad" disabled={run.isPending} onClick={askDelete}>
               <Ban size={14} /> {t("wf.action.delete")}

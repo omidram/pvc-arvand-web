@@ -222,6 +222,7 @@ export const extraEn: Tree = {
     reasonHint: "Choose from Decommission reason",
     problem: "Details for the cell shop",
     shopNote: "Cell shop note",
+    rejectBack: "Not accepted — back to operation",
     shopNoteHint: "This text is written on the element remarks, after the operator note",
     shopNoteSave: "Save on the element remarks",
     problemHint: "measurements, what was seen, urgency…",
@@ -638,6 +639,7 @@ export const extraEn: Tree = {
       candidates: "Forms already saved for this element (since its disassemble) — link one if it is the right one:",
       link: "Use this form",
       send: "Send to inspection",
+      rejectBack: "Not accepted — send back one step",
       noteOrReason: "Note (a reason is required to cancel)",
     },
     asm: {
@@ -1586,6 +1588,7 @@ export const extraFa: Tree = {
     reasonHint: "از فهرست علت خروج انتخاب کنید",
     problem: "توضیح برای کارگاه",
     shopNote: "توضیح سل شاپ",
+    rejectBack: "عدم تأیید — برگشت به بهره‌برداری",
     shopNoteHint: "این متن در ریمارک المنت، بعد از توضیح بهره‌بردار، می‌نشیند",
     shopNoteSave: "ثبت در ریمارک المنت",
     problemHint: "اندازه‌گیری‌ها، مشاهدات، فوریت…",
@@ -2002,6 +2005,7 @@ export const extraFa: Tree = {
       candidates: "فرم‌هایی که برای این المان (بعد از باز شدن) ثبت شده‌اند — اگر درست است، آن را وصل کنید:",
       link: "استفاده از این فرم",
       send: "ارسال به بازرسی",
+      rejectBack: "عدم تأیید — یک مرحله عقب",
       noteOrReason: "یادداشت (برای لغو، ذکر علت الزامی است)",
     },
     asm: {

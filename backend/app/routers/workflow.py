@@ -2503,11 +2503,14 @@ def _cell_actions(db: Session, r: WfCellRequest, user: models.User) -> list[str]
         acts.append("receive")
     if r.status in ("await_shop", "in_shop") and _shop_approver(groups):
         acts.append("decide")
+    if r.status in ("await_shop", "in_shop", "await_disassembly", "await_reinstall") and _shop_approver(groups):
+        acts.append("reject")
+    # The operator's reason and problem stay theirs. C-90 writes only the cell-shop note.
+    if r.status == "await_shutdown" and ("operation" in groups or r.created_by_id == user.id):
+        acts.append("edit")
     managed = _can_manage(db, user, "cell", r.status)
     if _can_cancel(user, r.status, r.created_by_id, "await_shutdown", also=(r.status == "await_shutdown" and "operation" in groups) or managed):
         acts.append("cancel")
-    if managed:
-        acts.append("edit")
     if r.status not in CLOSED and (groups or r.created_by_id == user.id):
         acts.extend(["comment", "attach"])
     return acts
@@ -2957,6 +2960,25 @@ def cell_comment(request_id: int, body: CellCommentIn, db: Session = Depends(get
     return _cell_detail(db, r, user)
 
 
+@router.post("/cell/{request_id}/reject")
+def cell_reject(request_id: int, body: NoteIn, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
+    """C-90 does not accept the request. It goes back to operation so they can correct their own text."""
+    from ..workflow_rollback import restore_shop
+
+    r = _load_cell(db, request_id)
+    if "reject" not in _cell_actions(db, r, user):
+        raise HTTPException(403, "Only C-90 or the cell shop can send this request back")
+    note = (body.note or "").strip()
+    if not note:
+        raise HTTPException(400, "Write why this goes back to operation")
+    r.decision = None
+    restore_shop(db, r.element_nr, None)
+    _cell_move(db, r, "await_shutdown", "reject", user, note, also=("operation",))
+    db.commit()
+    svc.clear_cache()
+    return _cell_detail(db, r, user)
+
+
 @router.post("/cell/{request_id}/cancel")
 def cell_cancel(request_id: int, body: NoteIn, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
     r = _load_cell(db, request_id)
@@ -3263,15 +3285,16 @@ def _insp_actions(db: Session, r: WfInspectionRequest, user: models.User) -> lis
     if r.status == "await_request" and _shop_approver(groups):
         acts.append("send")
     if r.status == "await_inspection" and "inspection" in groups:
-        acts += ["fill", "link", "decide_inspection"]
+        acts += ["fill", "link", "decide_inspection", "reject"]
     if r.status == "await_process" and "process" in groups:
-        acts.append("decide_process")
+        acts += ["decide_process", "reject"]
+    # C-90's sheet text is theirs only while the request sits with C-90. Inspection and process do not rewrite it.
+    if r.status == "await_request" and _shop_approver(groups):
+        acts.append("edit")
     early = (r.status == "await_request" and _shop_approver(groups)) or (r.status == "await_inspection" and (_shop_approver(groups) or r.created_by_id == user.id))
     managed = _can_manage(db, user, "inspection", r.status)
     if _can_cancel(user, r.status, r.created_by_id, "await_request", also=early or managed):
         acts.append("cancel")
-    if managed:
-        acts.append("edit")
     if r.status not in CLOSED and (groups or r.created_by_id == user.id):
         acts += ["comment", "attach"]
     return acts
@@ -3704,6 +3727,11 @@ def _sync_inspection_segregation(db: Session, r: WfInspectionRequest) -> None:
         )
         if flow:
             fields.update(flow)
+        elif existing is not None:
+            # A rejected process verdict must not stay on the electrode as the final decision.
+            fields["decision"] = None
+            fields["coating_quality"] = None
+            fields["segregation"] = None
         prev_w = ((existing.warranty if existing is not None else None) or "").strip()
         if len(prev_w) >= 10 and prev_w[4:5] == "-" and prev_w[7:8] == "-":
             incoming = (fields.get("warranty") or "").strip()
@@ -3842,6 +3870,30 @@ def inspection_decide(request_id: int, body: InspDecideIn, db: Session = Depends
         _hand_inspection_on(db, r, report, user)
     elif not _finish_if_both(db, r, user):
         _notify(db, "inspection", r, user)
+    db.commit()
+    return _insp_detail(db, r, user)
+
+
+@router.post("/inspection/{request_id}/reject")
+def inspection_reject(request_id: int, body: NoteIn, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
+    """Inspection sends the sheet back to C-90. Process sends the decision back to inspection."""
+    r = _load_insp(db, request_id)
+    if "reject" not in _insp_actions(db, r, user):
+        raise HTTPException(403, "This step belongs to another group")
+    note = (body.note or "").strip()
+    if not note:
+        raise HTTPException(400, "Write why this goes back one step")
+    dec = dict(_decision_map(r))
+    if r.status == "await_process":
+        dec.pop("process", None)
+        target = "await_inspection"
+    else:
+        dec.pop("inspection", None)
+        dec.pop("process", None)
+        target = "await_request"
+    r.decisions = dec
+    _insp_move(db, r, target, "reject", user, note)
+    _sync_inspection_segregation(db, r)
     db.commit()
     return _insp_detail(db, r, user)
 

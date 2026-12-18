@@ -801,6 +801,9 @@ const en = {
     total: "{count} event(s)",
     page: "Page {page} / {pages}",
     detailTitle: "Log #{id}",
+    restore: "Restore this change",
+    restoreConfirm: "Put this field or deleted row back to how it was before this log entry?",
+    restored: "Restored.",
   },
   componentTabs: {
     maintenance: "Maintenance",
@@ -4092,6 +4095,9 @@ const fa: DeepPartialStrings<typeof en> = {
     total: "{count} رویداد",
     page: "صفحه {page} / {pages}",
     detailTitle: "لاگ #{id}",
+    restore: "برگرداندن این تغییر",
+    restoreConfirm: "این فیلد یا ردیف حذف‌شده به حالت قبل از همین لاگ برگردد؟",
+    restored: "برگردانده شد.",
   },
   componentTabs: {
     maintenance: "تعمیر و نگهداری",

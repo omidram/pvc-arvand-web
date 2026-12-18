@@ -624,12 +624,17 @@ function InspectionBody({ d, t }: { d: InspectionRequestDetail; t: T }) {
           ) : null}
           <div className="wh-form-inline wf-inline-plain">
             <label className="wh-grow">
-              {acts.includes("cancel") ? t("wf.insp.noteOrReason") : t("wf.note")}
+              {acts.includes("cancel") ? t("wf.insp.noteOrReason") : acts.includes("reject") ? t("wf.asm.rejectHint") : t("wf.note")}
               <input value={note} onChange={(e) => setNote(e.target.value)} />
             </label>
             {acts.includes("send") ? (
               <button type="button" className="wf-btn is-primary" disabled={run.isPending || C90_FIELDS.some((key) => !shop[key].trim())} onClick={() => go("send", Object.fromEntries(C90_FIELDS.map((key) => [key, shop[key].trim()])))}>
                 <Send size={14} /> {t("wf.insp.send")}
+              </button>
+            ) : null}
+            {acts.includes("reject") ? (
+              <button type="button" className="wf-btn is-bad" disabled={run.isPending || !note.trim()} onClick={() => go("reject")}>
+                <Ban size={14} /> {t("wf.insp.rejectBack")}
               </button>
             ) : null}
             {acts.includes("comment") ? (

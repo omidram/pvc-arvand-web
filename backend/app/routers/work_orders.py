@@ -684,8 +684,8 @@ def update_work_order(
     wo = db.get(WfWorkOrder, work_order_id)
     if wo is None:
         raise HTTPException(404, "Work order not found")
-    if wo.status in CLOSED:
-        raise HTTPException(409, "The work order is closed")
+    if wo.status == "cancelled":
+        raise HTTPException(409, "The work order is cancelled")
     nr = body.element_nr.strip()
     if compact_nr(nr) != compact_nr(wo.element_nr):
         raise HTTPException(400, "Element number on a work order cannot change")
