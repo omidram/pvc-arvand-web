@@ -426,7 +426,7 @@ def _apply_selected(db: Session, selection: dict, plan: dict | None = None) -> d
 
     from sqlalchemy.exc import OperationalError
 
-    from .routers.workflow import element_delete_blocked
+    from .routers.workflow import element_delete_blocked, reassign_open_flows, spare_open_element
 
     rows = db.query(models.Element).filter(models.Element.id.in_(delete_ids)).all() if delete_ids else []
     by_id = {row.id: row for row in rows}
@@ -441,9 +441,12 @@ def _apply_selected(db: Session, selection: dict, plan: dict | None = None) -> d
         except OperationalError:
             reason = None
         if reason:
-            if reason not in skipped:
-                skipped.append(reason)
-            continue
+            spare = spare_open_element(db, row)
+            if spare is None or spare.id in delete_ids:
+                if reason not in skipped:
+                    skipped.append(reason)
+                continue
+            reassign_open_flows(db, row, spare)
         db.delete(row)
         removed += 1
 

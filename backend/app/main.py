@@ -884,8 +884,17 @@ def _start_schedulers() -> None:
         from .routers.workflow import release_removed_signoffs
 
         moved = release_removed_signoffs(db)
-        if renumbered or moved:
+        from .ready_shop_repair import repair_ready_shop
+
+        repaired = repair_ready_shop(db)
+        if renumbered or moved or repaired["deleted"] or repaired["created"] or repaired["changed"]:
             db.commit()
+            if repaired["deleted"] or repaired["created"] or repaired["changed"]:
+                logging.getLogger("uvicorn.error").info(
+                    "Ready-in-shop repair removed %s duplicate rows and created %s",
+                    repaired["deleted"],
+                    repaired["created"],
+                )
             if renumbered:
                 logging.getLogger("uvicorn.error").info("Renumbered %s work orders onto one sequence", renumbered)
             if moved:

@@ -905,7 +905,12 @@ def delete_element(item_id: int, db: Session = Depends(get_db)):
 
     held = element_delete_blocked(db, obj.element_nr)
     if held:
-        raise HTTPException(status_code=409, detail=held)
+        from .workflow import reassign_open_flows, spare_open_element
+
+        spare = spare_open_element(db, obj)
+        if spare is None:
+            raise HTTPException(status_code=409, detail=held)
+        reassign_open_flows(db, obj, spare)
     from ..bluestar_pieces import detach_element
 
     detach_element(db, obj.id)

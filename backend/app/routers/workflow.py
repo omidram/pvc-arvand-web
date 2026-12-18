@@ -4551,6 +4551,29 @@ def _ensure_insp_from_shop(db: Session, item: dict, user: models.User, note: str
     return r, True
 
 
+def spare_open_element(db: Session, row: models.Element) -> models.Element | None:
+    """Another open Assembly Data row with this number, so the flow can stay while this copy goes."""
+    from ..assembly_integrity import is_open
+
+    key = compact_nr(row.element_nr)
+    if not key or not is_open(row):
+        return None
+    rows = db.query(models.Element).filter(func.upper(func.replace(models.Element.element_nr, " ", "")) == key).all()
+    others = [item for item in rows if item.id != row.id and is_open(item)]
+    grouped = [item for item in others if str(item.group_nr or "").strip()]
+    return (grouped or others or [None])[0]
+
+
+def reassign_open_flows(db: Session, old: models.Element, new: models.Element) -> None:
+    """Point open requests that named this row at the copy that stays."""
+    number = (new.element_nr or old.element_nr or "")[:50]
+    for model in (WfAssembleRequest, WfCellRequest, WfInspectionRequest, WfWorkOrder):
+        for request in db.query(model).filter(model.element_id == old.id, model.status.notin_(CLOSED)).all():
+            request.element_id = new.id
+            if getattr(request, "element_nr", None) is not None:
+                request.element_nr = number
+
+
 def element_delete_blocked(db: Session, element_nr: str | None) -> str | None:
     """An installation row that an open request is working on must not disappear from under it."""
     asm = _open_assemble_by_element(db, element_nr)
