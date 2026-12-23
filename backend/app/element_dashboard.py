@@ -1628,14 +1628,24 @@ def _monthly_flow(db: Session, months: int = 36) -> list[dict[str, Any]]:
     return [flow[t] for t in tags]
 
 
-def _activity_bucket(day: date, grain: str) -> str:
+def _activity_bucket(day: date, grain: str, calendar: str = "shamsi") -> str:
     if grain == "day":
         return day.isoformat()
     if grain == "year":
+        if calendar == "shamsi":
+            from .plant_import import gregorian_to_jalali
+
+            year, _month, _day = gregorian_to_jalali(day.year, day.month, day.day)
+            return f"{year:04d}"
         return f"{day.year:04d}"
     if grain == "week":
         start = day - timedelta(days=day.weekday())
         return start.isoformat()
+    if calendar == "shamsi":
+        from .plant_import import gregorian_to_jalali
+
+        year, month, _day = gregorian_to_jalali(day.year, day.month, day.day)
+        return f"{year:04d}-{month:02d}"
     return day.strftime("%Y-%m")
 
 
@@ -1666,19 +1676,19 @@ def _dated_events(db: Session) -> list[dict[str, Any]]:
     return events
 
 
-def activity_series(db: Session, grain: str) -> list[dict[str, Any]]:
+def activity_series(db: Session, grain: str, calendar: str = "shamsi") -> list[dict[str, Any]]:
     counts: dict[str, dict[str, Any]] = {}
     for event in _dated_events(db):
-        key = _activity_bucket(event["_day"], grain)
+        key = _activity_bucket(event["_day"], grain, calendar)
         row = counts.setdefault(key, {"key": key, "assembled": 0, "commissioned": 0, "decommissioned": 0, "disassembled": 0, "segregated": 0})
         row[event["kind"]] += 1
     return [counts[key] for key in sorted(counts)]
 
 
-def activity_why(db: Session, grain: str, key: str) -> list[dict[str, Any]]:
+def activity_why(db: Session, grain: str, key: str, calendar: str = "shamsi") -> list[dict[str, Any]]:
     out = []
     for event in _dated_events(db):
-        if _activity_bucket(event["_day"], grain) != key:
+        if _activity_bucket(event["_day"], grain, calendar) != key:
             continue
         out.append({"date": event["date"], "kind": event["kind"], "element_nr": event["element_nr"], "reason": event["reason"]})
     return out

@@ -392,17 +392,21 @@ def relocate_element(db: Session, body: ShopRelocate, user: models.User) -> dict
 
 
 @router.get("/activity")
-def activity(grain: str = "month", db: Session = Depends(get_db)):
+def activity(grain: str = "month", calendar: str = "shamsi", db: Session = Depends(get_db)):
     if grain not in ("day", "week", "month", "year"):
         raise HTTPException(400, "grain must be day, week, month or year")
-    return svc.activity_series(db, grain)
+    if calendar not in ("shamsi", "gregorian"):
+        calendar = "shamsi"
+    return svc.activity_series(db, grain, calendar)
 
 
 @router.get("/activity/why")
-def activity_why(grain: str, key: str, db: Session = Depends(get_db)):
+def activity_why(grain: str, key: str, calendar: str = "shamsi", db: Session = Depends(get_db)):
     if grain not in ("day", "week", "month", "year"):
         raise HTTPException(400, "grain must be day, week, month or year")
-    return svc.activity_why(db, grain, key)
+    if calendar not in ("shamsi", "gregorian"):
+        calendar = "shamsi"
+    return svc.activity_why(db, grain, key, calendar)
 
 
 @router.get("/flow")

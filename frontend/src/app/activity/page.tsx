@@ -24,8 +24,6 @@ import {
 } from "@/lib/endpoints";
 import { useI18n } from "@/lib/i18n/context";
 import { formatDate, formatDateTime } from "@/lib/utils";
-import { defaultDateRange } from "@/lib/date-range";
-
 const GROUPS = ["cell_shop", "warehouse", "lab", "inspection", "operation", "other"] as const;
 const ELEMENT_METRICS = ["el_new", "el_assembled", "el_disassembled", "el_commissioned", "el_decommissioned", "el_edited", "el_deleted"];
 const WH_KINDS = ["dispatch", "receiving", "purchase", "punch", "decommission"];
@@ -1157,7 +1155,8 @@ export default function ActivityPage() {
   const { canView } = useAuth();
   useCalendar();
   const queryClient = useQueryClient();
-  const [filters, setFilters] = useState<Filters>(() => ({ range: defaultDateRange(), roleId: "", username: "" }));
+  // This page is heavy for a whole month. Open on today only; the planner can widen the range.
+  const [filters, setFilters] = useState<Filters>(() => ({ range: { from: isoDay(0), to: isoDay(0) }, roleId: "", username: "" }));
 
   const base: ActivityFilters = useMemo(
     () => ({

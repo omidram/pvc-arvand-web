@@ -7600,6 +7600,13 @@ html[data-theme="dark"] .ewc-start { background: #1e1b4b; border-color: #6d28d9;
 .wo-pill.is-on { background: #dbeafe; color: #1e40af; }
 .wo-date { display: block; max-width: 14rem; margin-bottom: 0.55rem; }
 .wo-stage-hint, .wo-skill-hint { margin: 0 0 0.65rem; font-size: 12px; line-height: 1.45; color: #64748b; }
+.wo-hero-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.wo-template-pick { display: flex; flex-direction: column; gap: 0.25rem; max-width: 280px; margin: 0 0 0.75rem; font-size: 12px; }
+.wo-templates { display: flex; flex-direction: column; gap: 0.75rem; }
+.wo-template-stages, .wo-template-list { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.wo-template-stages button, .wo-template-list button { border: 1px solid #94a3b8; background: #fff; padding: 0.25rem 0.55rem; font-size: 12px; }
+.wo-template-stages button.is-on, .wo-template-list button.is-on { background: #dbeafe; border-color: #1d4ed8; }
+.wo-template-error { color: #b00020; font-size: 12px; margin: 0; }
 .wo-labors { display: flex; flex-direction: column; gap: 0.55rem; }
 .wo-labor-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)) auto; gap: 0.45rem; align-items: end; padding: 0.55rem; border-radius: 10px; background: #fff; border: 1px solid #e2e8f0; }
 .wo-labor-row.is-waiting-job { background: #f8fafc; }

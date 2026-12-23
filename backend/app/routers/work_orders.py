@@ -19,6 +19,7 @@ from ..workflow_models import (
     WO_STAGES,
     WfEvent,
     WfNotification,
+    WfLaborTemplate,
     WfPlannerPerson,
     WfWorkOrder,
     WfWorkOrderLabor,
@@ -468,6 +469,44 @@ class NoteIn(BaseModel):
     note: str | None = None
 
 
+class LaborTemplateIn(BaseModel):
+    stage: str
+    title: str = Field(min_length=1, max_length=120)
+    lines: list[LaborIn] = []
+
+
+def _template_out(row: WfLaborTemplate) -> dict:
+    return {
+        "id": row.id,
+        "stage": row.stage,
+        "title": row.title,
+        "lines": row.lines or [],
+        "updated_by": row.updated_by,
+        "updated_at": _iso(row.updated_at),
+    }
+
+
+def _clean_template_lines(stage: str, lines: list[LaborIn]) -> list[dict]:
+    clean = []
+    for item in lines:
+        if item.kind == "job":
+            continue
+        clean.append(
+            {
+                "stage": stage,
+                "kind": "actual",
+                "person_code": (item.person_code or "").strip() or None,
+                "person_name": (item.person_name or "").strip() or None,
+                "skill": (item.skill or "").strip() or None,
+                "work_hours": item.work_hours,
+                "work_qty": item.work_qty,
+                "description": (item.description or "").strip() or None,
+                "data": item.data or {},
+            }
+        )
+    return clean
+
+
 def _apply_header(wo: WfWorkOrder, body: WorkOrderIn, el: models.Element | None) -> None:
     wo.report_date = body.report_date
     wo.anode_nr = (body.anode_nr or "").strip() or (el.anode_nr if el else None)
@@ -634,6 +673,89 @@ def list_work_orders(
         )
     rows = query.order_by(WfWorkOrder.id.desc()).limit(limit).all()
     return [_summary(r) for r in rows]
+
+
+@router.get("/labor-templates")
+def list_labor_templates(
+    stage: str | None = None,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(get_current_user),
+):
+    _require_view(db, user)
+    query = db.query(WfLaborTemplate)
+    if stage:
+        if stage not in WO_STAGES:
+            raise HTTPException(400, "Unknown stage")
+        query = query.filter(WfLaborTemplate.stage == stage)
+    rows = query.order_by(WfLaborTemplate.stage, WfLaborTemplate.title).all()
+    return [_template_out(row) for row in rows]
+
+
+@router.post("/labor-templates")
+def create_labor_template(body: LaborTemplateIn, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
+    _require_edit(db, user)
+    if body.stage not in WO_STAGES:
+        raise HTTPException(400, "Unknown stage")
+    title = body.title.strip()
+    if not title:
+        raise HTTPException(400, "Template title is required")
+    exists = db.query(WfLaborTemplate).filter(WfLaborTemplate.stage == body.stage, WfLaborTemplate.title == title).first()
+    if exists:
+        raise HTTPException(409, "A template with this title already exists for this step")
+    row = WfLaborTemplate(
+        stage=body.stage,
+        title=title[:120],
+        lines=_clean_template_lines(body.stage, body.lines),
+        updated_by=_display(user),
+        updated_at=_now(),
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return _template_out(row)
+
+
+@router.put("/labor-templates/{template_id}")
+def update_labor_template(
+    template_id: int,
+    body: LaborTemplateIn,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(get_current_user),
+):
+    _require_edit(db, user)
+    row = db.get(WfLaborTemplate, template_id)
+    if row is None:
+        raise HTTPException(404, "Template not found")
+    if body.stage not in WO_STAGES:
+        raise HTTPException(400, "Unknown stage")
+    title = body.title.strip()
+    if not title:
+        raise HTTPException(400, "Template title is required")
+    clash = (
+        db.query(WfLaborTemplate)
+        .filter(WfLaborTemplate.stage == body.stage, WfLaborTemplate.title == title, WfLaborTemplate.id != template_id)
+        .first()
+    )
+    if clash:
+        raise HTTPException(409, "A template with this title already exists for this step")
+    row.stage = body.stage
+    row.title = title[:120]
+    row.lines = _clean_template_lines(body.stage, body.lines)
+    row.updated_by = _display(user)
+    row.updated_at = _now()
+    db.commit()
+    return _template_out(row)
+
+
+@router.delete("/labor-templates/{template_id}")
+def delete_labor_template(template_id: int, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
+    _require_edit(db, user)
+    row = db.get(WfLaborTemplate, template_id)
+    if row is None:
+        raise HTTPException(404, "Template not found")
+    db.delete(row)
+    db.commit()
+    return {"ok": True}
 
 
 @router.get("/{work_order_id}")

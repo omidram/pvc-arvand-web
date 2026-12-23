@@ -12,6 +12,9 @@ import { membraneStockApi, workflowApi, type AssemblyPool, type AssemblyPoolRow 
 import { useAuth } from "@/lib/auth/context";
 import { useI18n } from "@/lib/i18n/context";
 import { formatDateTime, formatDisplayedDate, formatNumber } from "@/lib/utils";
+import { getCalendar } from "@/lib/calendar/runtime";
+import { gregorianToJalali, jalaliMonthLength, jalaliToGregorian, toIsoDate } from "@/lib/calendar/jalali";
+import { todayIsoLocal } from "@/lib/date-range";
 import { ElementReportGuideButton } from "./element-report-guide";
 import { MembraneUsedModal } from "./membrane-stock-panel";
 import { STAGE_TONE } from "./element-dashboard-ui";
@@ -24,7 +27,23 @@ type FlowHit = { date: string; kind: string; element_nr: string; reason: string 
 
 function bucketLabel(key: string, grain: FlowGrain): string {
   if (grain === "year") return key;
-  if (grain === "month") return formatDisplayedDate(`${key}-01`);
+  if (grain === "month") {
+    const calendar = getCalendar();
+    const today = todayIsoLocal();
+    const [year, month] = key.split("-").map(Number);
+    if (!year || !month) return key;
+    if (calendar === "shamsi") {
+      const now = new Date();
+      const jalali = gregorianToJalali(now.getFullYear(), now.getMonth() + 1, now.getDate());
+      const current = `${jalali.year}-${String(jalali.month).padStart(2, "0")}`;
+      if (key === current) return formatDisplayedDate(today);
+      const last = jalaliMonthLength(year, month);
+      return formatDisplayedDate(toIsoDate(jalaliToGregorian(year, month, last)));
+    }
+    if (key === today.slice(0, 7)) return formatDisplayedDate(today);
+    const last = new Date(year, month, 0).getDate();
+    return formatDisplayedDate(`${key}-${String(last).padStart(2, "0")}`);
+  }
   return formatDisplayedDate(key);
 }
 
@@ -691,24 +710,33 @@ export function MonthFlow({ compact }: { compact: boolean }) {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [pick, setPick] = useState("");
+  const calendar = getCalendar();
   const series = useQuery({
-    queryKey: ["element-dashboard", "activity", grain],
-    queryFn: () => elementDashboardApi.activity(grain),
+    queryKey: ["element-dashboard", "activity", grain, calendar],
+    queryFn: () => elementDashboardApi.activity(grain, calendar),
     staleTime: 60_000,
   });
   const why = useQuery({
-    queryKey: ["element-dashboard", "activity-why", grain, pick],
-    queryFn: () => elementDashboardApi.activityWhy(grain, pick),
+    queryKey: ["element-dashboard", "activity-why", grain, pick, calendar],
+    queryFn: () => elementDashboardApi.activityWhy(grain, pick, calendar),
     enabled: Boolean(pick),
   });
   const buckets = series.data || [];
   const shown = useMemo(() => {
     // Never plot periods that have not started yet (bad or future-dated events).
-    const today = new Date().toISOString().slice(0, 10);
-    const rows = buckets.filter((row) => row.key <= today.slice(0, row.key.length) && (!from || row.key >= from) && (!to || row.key <= to));
+    const today = todayIsoLocal();
+    const now = new Date();
+    const jalali = gregorianToJalali(now.getFullYear(), now.getMonth() + 1, now.getDate());
+    const shamsiMonth = `${jalali.year}-${String(jalali.month).padStart(2, "0")}`;
+    const started = (key: string) => {
+      if (calendar === "shamsi" && grain === "month") return key <= shamsiMonth;
+      if (calendar === "shamsi" && grain === "year") return key <= String(jalali.year);
+      return key <= today.slice(0, key.length);
+    };
+    const rows = buckets.filter((row) => started(row.key) && (!from || row.key >= from) && (!to || row.key <= to));
     const limited = from || to ? rows : grain === "day" ? rows.slice(-31) : grain === "week" ? rows.slice(-16) : grain === "year" ? rows : rows.slice(-12);
     return limited.map((row) => ({ ...row, label: bucketLabel(row.key, grain) }));
-  }, [buckets, from, to, grain]);
+  }, [buckets, from, to, grain, calendar]);
   const picked = shown.find((row) => row.key === pick) || null;
   const hits = (why.data || []) as FlowHit[];
   const reasons = useMemo(() => {

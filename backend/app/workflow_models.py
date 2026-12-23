@@ -364,6 +364,20 @@ class WfWorkOrderLabor(Base):
     data: Mapped[dict | None] = mapped_column(JSON)
 
 
+class WfLaborTemplate(Base):
+    """A named labour sheet the planner loads onto one work-order stage."""
+
+    __tablename__ = "wf_labor_templates"
+    __table_args__ = (UniqueConstraint("stage", "title", name="uq_labor_template_stage_title"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    stage: Mapped[str] = mapped_column(String(20), index=True)
+    title: Mapped[str] = mapped_column(String(120))
+    lines: Mapped[list | None] = mapped_column(JSON)
+    updated_by: Mapped[str | None] = mapped_column(String(150))
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+
 class WfPlannerPerson(Base):
     """Cell-shop roster: person code under a job/skill, used to complete planner labor rows."""
 

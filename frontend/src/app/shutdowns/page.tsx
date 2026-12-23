@@ -584,7 +584,7 @@ function ShutdownListForm({
       extraButtons={
         <>
           <ExportButtons prefix="/shutdowns" params={listParams} filenameBase="shutdowns" />
-          {editable && !openOnly ? (
+          {editable && !openOnly && !fixedPart ? (
             <AccessBtn href="/shutdowns?form=open">{t("shutdowns.openList")}</AccessBtn>
           ) : null}
           {editable && openOnly ? (

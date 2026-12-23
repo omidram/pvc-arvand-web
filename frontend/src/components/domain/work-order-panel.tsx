@@ -26,6 +26,8 @@ import { formatDate } from "@/lib/utils";
 import { HelpButton } from "@/components/ui/help-button";
 import { refreshWarehouseData } from "@/lib/workflow";
 import { ActualRows, JobRows, deriveJobs, emptyActual, emptyJob } from "./work-order-labor";
+import { WorkOrderTemplates, linesFromTemplate } from "./work-order-templates";
+import type { WoLaborTemplate } from "@/lib/endpoints";
 
 const STAGES: WoStage[] = ["generation", "install", "pickup", "store", "disassemble"];
 
@@ -154,6 +156,7 @@ function StageFields({
   setForm,
   skills,
   people,
+  templates,
   editable,
   t,
   fa,
@@ -163,12 +166,14 @@ function StageFields({
   setForm: (f: FormState) => void;
   skills: string[];
   people: WoPerson[];
+  templates: WoLaborTemplate[];
   editable: boolean;
   t: (k: string, vars?: Record<string, string | number>) => string;
   fa: (fa: string, en: string) => string;
 }) {
   const patch = (p: Partial<FormState>) => setForm({ ...form, ...p });
   const started = Boolean(stageDate(form, stage));
+  const stageTemplates = templates.filter((row) => row.stage === stage);
   return (
     <section className={`wo-stage${started ? " is-done" : " is-pending"}`}>
       <h3>{t(`wo.stage.${stage}`)}</h3>
@@ -201,6 +206,32 @@ function StageFields({
           />
         </label>
       )}
+      {editable ? (
+        <label className="wo-template-pick">
+          <span>{fa("تمپلیت این مرحله", "Template for this step")}</span>
+          <select
+            className="ui-input"
+            defaultValue=""
+            onChange={(e) => {
+              const picked = stageTemplates.find((row) => String(row.id) === e.target.value);
+              e.target.value = "";
+              if (!picked) return;
+              const rows = linesFromTemplate(stage, picked.lines, stageDate(form, stage));
+              patch({
+                labors: { ...form.labors, [stage]: rows },
+                jobs: { ...form.jobs, [stage]: deriveJobs(stage, rows, form.jobs[stage]) },
+              });
+            }}
+          >
+            <option value="">{fa("انتخاب تمپلیت", "Choose a template")}</option>
+            {stageTemplates.map((row) => (
+              <option key={row.id} value={row.id}>
+                {row.title}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
       <JobRows
         stage={stage}
         rows={form.jobs[stage]}
@@ -232,6 +263,7 @@ function WorkOrderForm({
   setForm,
   skills,
   people,
+  templates,
   editable,
   code,
   status,
@@ -242,6 +274,7 @@ function WorkOrderForm({
   form: FormState;
   setForm: (f: FormState) => void;
   skills: string[];
+  templates: WoLaborTemplate[];
   people: WoPerson[];
   editable: boolean;
   code?: string | null;
@@ -329,6 +362,7 @@ function WorkOrderForm({
               setForm={setForm}
               skills={skills}
               people={people}
+              templates={templates}
               editable={editable}
               t={t}
               fa={fa}
@@ -352,7 +386,7 @@ function WorkOrderForm({
 }
 
 export function WorkOrderPanel() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { canEdit, canView, isAdmin } = useAuth();
   const allowed = isAdmin || canView("wf_planner") || canView("wf_c90") || canView("wf_cellshop") || canView("elements");
   const editable = isAdmin || canEdit("wf_planner");
@@ -367,6 +401,8 @@ export function WorkOrderPanel() {
   const [activeId, setActiveId] = useState<number | null>(openId);
 
   const meta = useQuery({ queryKey: ["wo", "meta"], queryFn: workOrdersApi.meta, enabled: allowed });
+  const templates = useQuery({ queryKey: ["wo", "templates"], queryFn: () => workOrdersApi.templates(), enabled: allowed });
+  const [templatesOpen, setTemplatesOpen] = useState(false);
   const list = useQuery({
     queryKey: ["wo", "list", q, status],
     queryFn: () => workOrdersApi.list({ q: q || undefined, status: status || undefined }),
@@ -489,17 +525,22 @@ export function WorkOrderPanel() {
         </div>
         <HelpButton helpKey="workOrders" />
         {canWrite ? (
-          <Button
-            type="button"
-            onClick={() => {
-              setCreating(true);
-              setActiveId(null);
-              setForm(blankForm());
-              router.replace("/work-orders");
-            }}
-          >
-            <Plus size={16} /> {t("wo.new")}
-          </Button>
+          <div className="wo-hero-actions">
+            <Button type="button" variant="secondary" onClick={() => setTemplatesOpen(true)}>
+              {t("wo.templates")}
+            </Button>
+            <Button
+              type="button"
+              onClick={() => {
+                setCreating(true);
+                setActiveId(null);
+                setForm(blankForm());
+                router.replace("/work-orders");
+              }}
+            >
+              <Plus size={16} /> {t("wo.new")}
+            </Button>
+          </div>
         ) : null}
       </header>
 
@@ -524,6 +565,15 @@ export function WorkOrderPanel() {
         }}
       />
 
+      <WorkOrderTemplates
+        open={templatesOpen}
+        onClose={() => setTemplatesOpen(false)}
+        skills={skills}
+        people={people}
+        fa={(fa, en) => (locale === "fa" ? fa : en)}
+        stageLabel={(stage) => t(`wo.stage.${stage}`)}
+      />
+
       <Modal
         open={open}
         onClose={() => {
@@ -543,6 +593,7 @@ export function WorkOrderPanel() {
               setForm={setForm}
               skills={skills}
               people={people}
+              templates={templates.data || []}
               editable={!!formEditable}
               code={creating ? null : detail.data?.code}
               status={creating ? "open" : detail.data?.status}

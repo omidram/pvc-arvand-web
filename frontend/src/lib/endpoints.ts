@@ -2280,13 +2280,17 @@ export const elementDashboardApi = {
     (await apiClient.get("/element-dashboard/relations", { params: refresh ? { refresh: true } : undefined })).data,
   repair: async (payload: { mode: "all" | "links" | "fill"; only?: string[] }): Promise<T.AuditRepairResult> =>
     (await apiClient.post("/element-dashboard/relations/repair", payload)).data,
-  activity: async (grain: "day" | "week" | "month" | "year"): Promise<{ key: string; assembled: number; commissioned: number; decommissioned: number; disassembled: number; segregated: number }[]> =>
-    (await apiClient.get("/element-dashboard/activity", { params: { grain } })).data,
+  activity: async (
+    grain: "day" | "week" | "month" | "year",
+    calendar: "shamsi" | "gregorian" = "shamsi"
+  ): Promise<{ key: string; assembled: number; commissioned: number; decommissioned: number; disassembled: number; segregated: number }[]> =>
+    (await apiClient.get("/element-dashboard/activity", { params: { grain, calendar } })).data,
   activityWhy: async (
     grain: "day" | "week" | "month" | "year",
-    key: string
+    key: string,
+    calendar: "shamsi" | "gregorian" = "shamsi"
   ): Promise<{ date: string; kind: string; element_nr: string; reason: string | null }[]> =>
-    (await apiClient.get("/element-dashboard/activity/why", { params: { grain, key } })).data,
+    (await apiClient.get("/element-dashboard/activity/why", { params: { grain, key, calendar } })).data,
 };
 
 // ---------------------------------------------------------------- Cell-shop work orders (?????? / ??????????)
@@ -2305,6 +2309,15 @@ export interface WoLaborLine {
   line_no?: number;
   kind?: "job" | "actual";
   data?: Record<string, string | number | null | undefined>;
+}
+
+export interface WoLaborTemplate {
+  id: number;
+  stage: WoStage;
+  title: string;
+  lines: WoLaborLine[];
+  updated_by?: string | null;
+  updated_at?: string | null;
 }
 
 export interface WoPerson {
@@ -2393,4 +2406,13 @@ export const workOrdersApi = {
     (await apiClient.post(`/work-orders/${id}/complete`, { note: note || null })).data,
   cancel: async (id: number, note?: string): Promise<WorkOrderDetail> =>
     (await apiClient.post(`/work-orders/${id}/cancel`, { note: note || null })).data,
+  templates: async (stage?: WoStage): Promise<WoLaborTemplate[]> =>
+    (await apiClient.get("/work-orders/labor-templates", { params: stage ? { stage } : undefined })).data,
+  createTemplate: async (payload: { stage: WoStage; title: string; lines: WoLaborLine[] }): Promise<WoLaborTemplate> =>
+    (await apiClient.post("/work-orders/labor-templates", payload)).data,
+  updateTemplate: async (id: number, payload: { stage: WoStage; title: string; lines: WoLaborLine[] }): Promise<WoLaborTemplate> =>
+    (await apiClient.put(`/work-orders/labor-templates/${id}`, payload)).data,
+  deleteTemplate: async (id: number): Promise<void> => {
+    await apiClient.delete(`/work-orders/labor-templates/${id}`);
+  },
 };
