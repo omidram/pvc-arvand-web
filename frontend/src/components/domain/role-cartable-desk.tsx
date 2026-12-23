@@ -141,8 +141,15 @@ function elementHref(el: CartableElementBrief) {
   return `/elements/assembly?${params.toString()}`;
 }
 
-function poolCardHref(bucket: "reusable" | "purchased" | "recoated", pool: CartablePoolSnap) {
-  const preview = bucket === "reusable" ? pool.reusable_preview : bucket === "purchased" ? pool.purchased_preview : pool.recoated_preview;
+function poolCardHref(bucket: "reusable" | "purchased" | "recoated" | "unplaced", pool: CartablePoolSnap) {
+  const preview =
+    bucket === "reusable"
+      ? pool.reusable_preview
+      : bucket === "purchased"
+        ? pool.purchased_preview
+        : bucket === "recoated"
+          ? pool.recoated_preview
+          : pool.unplaced_preview;
   if (preview?.length === 1 && preview[0]?.serial) return partHref(preview[0].kind, preview[0].serial);
   if (bucket === "purchased") return "/storage?section=purchase";
   if (bucket === "recoated") return "/storage?section=coating";
@@ -233,6 +240,7 @@ function PoolStrip({ pool, t }: { pool: CartablePoolSnap; t: (k: string, v?: Rec
         <StatCard label={t("wf.desk.reusable")} value={pool.reusable} tone="ok" icon={CheckCircle2} href={poolCardHref("reusable", pool)} />
         <StatCard label={t("wf.desk.purchased")} value={pool.purchased} tone="accent" icon={ShoppingCart} href={poolCardHref("purchased", pool)} />
         <StatCard label={t("wf.desk.recoated")} value={pool.recoated} tone="warn" icon={Sparkles} href={poolCardHref("recoated", pool)} />
+        <StatCard label={t("wf.desk.unplaced")} value={pool.unplaced ?? 0} tone="neutral" icon={Boxes} href={poolCardHref("unplaced", pool)} />
       </div>
       {pool.reusable_preview?.length ? (
         <ul className="rcd-piece-grid">
@@ -558,6 +566,7 @@ function CartableMine({ onOpen }: { onOpen: (flow: WfFlow, id: number) => void }
           <Search size={14} aria-hidden />
           <input value={q} onChange={(event) => setQ(event.target.value)} placeholder={t("wf.mine.search")} />
         </label>
+        <span className="rcd-count-pill">{t("common.tableCount", { shown: rows.length, total: mine.data?.rows?.length ?? 0 })}</span>
       </div>
       {mine.isError ? <ErrorState message={(mine.error as Error).message} /> : null}
       <DataTable
@@ -717,6 +726,13 @@ export function RoleCartableDesk({ onOpen }: { onOpen: (flow: WfFlow, id: number
         </div>
       ) : null}
 
+      {active === "c90" || active === "inspection" || active === "cellshop" ? (
+        <div className="rcd-alert">
+          <ClipboardCheck size={16} aria-hidden />
+          {t("wf.insp.queueCount", { n: data.inspection_waiting ?? 0, limit: data.inspection_send_limit ?? 40 })}
+        </div>
+      ) : null}
+
       <CartableMine onOpen={onOpen} />
 
       <section className="rcd-table-card" ref={listRef}>
@@ -729,7 +745,7 @@ export function RoleCartableDesk({ onOpen }: { onOpen: (flow: WfFlow, id: number
             <Search size={14} aria-hidden />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("wf.searchPlaceholder")} />
           </label>
-          <span className="rcd-count-pill">{items.length}</span>
+          <span className="rcd-count-pill">{t("common.tableCount", { shown: items.length, total: narrowed.length })}</span>
         </div>
         <DataTable
           columns={summaryColumns(t, true)}

@@ -64,6 +64,8 @@ export interface WfDeadline {
 export interface WfSlaConfig {
   hours: Record<string, Record<string, number>>;
   warn_percent: number;
+  inspection_send_limit?: number;
+  inspection_waiting?: number;
   defaults?: Record<string, Record<string, number>>;
 }
 
@@ -256,6 +258,8 @@ export interface WfMeta {
   view_groups: WfGroup[];
   delay_parties: string[];
   sla?: WfSlaConfig;
+  inspection_send_limit?: number;
+  inspection_waiting?: number;
 }
 
 export interface InspectionRequest extends WfDeadline {
@@ -471,7 +475,7 @@ export interface WfCoatingCandidate {
 }
 
 export interface AssemblyPoolRow {
-  source: "reusable" | "purchased" | "recoated";
+  source: "reusable" | "purchased" | "recoated" | "unplaced";
   kind: "anode" | "cathode";
   serial: string;
   company: string | null;
@@ -487,6 +491,7 @@ export interface AssemblyPool {
   reusable: AssemblyPoolRow[];
   purchased: AssemblyPoolRow[];
   recoated: AssemblyPoolRow[];
+  unplaced: AssemblyPoolRow[];
 }
 
 export interface CartableElementBrief {
@@ -506,9 +511,11 @@ export interface CartablePoolSnap {
   reusable: number;
   purchased: number;
   recoated: number;
+  unplaced?: number;
   reusable_preview: AssemblyPoolRow[];
   purchased_preview: AssemblyPoolRow[];
   recoated_preview: AssemblyPoolRow[];
+  unplaced_preview?: AssemblyPoolRow[];
 }
 
 export interface CartableMineRow {
@@ -543,6 +550,8 @@ export interface CartableDesk {
   waiting: WfSummary[];
   by_group: Record<string, { waiting: number; late: number; items: WfSummary[] }>;
   snapshots: Record<string, Record<string, unknown>>;
+  inspection_send_limit?: number;
+  inspection_waiting?: number;
 }
 
 export const workflowApi = {
@@ -630,7 +639,7 @@ export const workflowApi = {
   coatingRequestInspections: async (id: number, note?: string): Promise<{ created: number; detail: WfDetail }> =>
     (await apiClient.post(`/workflow/coating/${id}/request_inspections`, { note })).data,
   settings: async (): Promise<WfSlaConfig> => (await apiClient.get("/workflow/settings")).data,
-  saveSettings: async (body: { hours: WfSlaConfig["hours"]; warn_percent: number }): Promise<WfSlaConfig> =>
+  saveSettings: async (body: { hours: WfSlaConfig["hours"]; warn_percent: number; inspection_send_limit?: number }): Promise<WfSlaConfig> =>
     (await apiClient.put("/workflow/settings", body)).data,
 };
 

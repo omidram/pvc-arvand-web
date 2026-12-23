@@ -53,10 +53,11 @@ export default function AssemblyStockPage() {
       ),
     },
   ];
-  const tables: { key: "reusable" | "purchased" | "recoated"; rows: AssemblyPoolRow[] }[] = [
+  const tables: { key: "reusable" | "purchased" | "recoated" | "unplaced"; rows: AssemblyPoolRow[] }[] = [
     { key: "reusable", rows: query.data?.reusable || [] },
     { key: "purchased", rows: query.data?.purchased || [] },
     { key: "recoated", rows: query.data?.recoated || [] },
+    { key: "unplaced", rows: query.data?.unplaced || [] },
   ];
 
   return (

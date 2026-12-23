@@ -102,7 +102,7 @@ export function AssemblyDataForm() {
   const stockRows = useMemo<AssemblyPoolRow[]>(() => {
     const data = pool.data;
     if (!data) return [];
-    return [...data.reusable, ...data.purchased, ...data.recoated];
+    return [...data.reusable, ...data.purchased, ...data.recoated, ...(data.unplaced || [])];
   }, [pool.data]);
   const stockOptions = (kind: "anode" | "cathode") => {
     const grouped = new Map<string, string[]>();

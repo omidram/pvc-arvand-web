@@ -68,12 +68,12 @@ function PoolSelect({
   onChange: (v: string) => void;
 }) {
   const options = useMemo<SearchOption[]>(() => {
-    const by: Record<string, AssemblyPoolRow[]> = { reusable: [], purchased: [], recoated: [] };
+    const by: Record<string, AssemblyPoolRow[]> = { reusable: [], purchased: [], recoated: [], unplaced: [] };
     for (const row of rows) {
       if (row.kind === kind) by[row.source]?.push(row);
     }
     const out: SearchOption[] = [];
-    for (const source of ["reusable", "purchased", "recoated"] as const) {
+    for (const source of ["reusable", "purchased", "recoated", "unplaced"] as const) {
       const group = t(`wf.asm.source.${source}`);
       for (const row of by[source]) {
         out.push({
@@ -116,7 +116,7 @@ export function AssembleStartForm({
     enabled: can,
     staleTime: 60_000,
   });
-  const stock = [...(pool.data?.reusable ?? []), ...(pool.data?.purchased ?? []), ...(pool.data?.recoated ?? [])];
+  const stock = [...(pool.data?.reusable ?? []), ...(pool.data?.purchased ?? []), ...(pool.data?.recoated ?? []), ...(pool.data?.unplaced ?? [])];
   const [form, setForm] = useState({ anode_nr: "", cathode_nr: "", membrane_type: "", membrane_nr: "", element_nr: "", note: "" });
   const memTypes = useQuery({
     queryKey: ["membrane-stock", "types", "stocked"],

@@ -322,6 +322,7 @@ class _Book:
         self.open_inspection = _open_requests(db, WfInspectionRequest)
         self.open_cell = _open_requests(db, WfCellRequest)
         self.inspection_days = _inspection_days(db)
+        self.opened_pairs: set[tuple[str, str]] = set()
 
     def spell(self, kind: str, serial: str) -> str:
         key = compact_nr(serial)
@@ -1661,7 +1662,7 @@ def _write_tafkik(book: _Book, accepted: list[dict[str, Any]]) -> int:
         anode = book.ensure("anode", item["anode"])
         cathode = book.ensure("cathode", item["cathode"])
         if el is None:
-            _open_piece_inspection(book, anode, cathode, item.get("day"))
+            _open_historical_pairs(book, anode, cathode, item.get("day"))
             written += 1
             continue
         if not (el.anode_nr or "").strip():
@@ -1685,6 +1686,65 @@ def _write_tafkik(book: _Book, accepted: list[dict[str, Any]]) -> int:
 
 def _open_piece_inspection(book: _Book, anode: str, cathode: str, day: date | None) -> None:
     _new_inspection(book, day or date.today(), None, None, None, None, anode, cathode, None, None, None)
+
+
+def _open_historical_pairs(book: _Book, anode: str, cathode: str, day: date | None) -> None:
+    """Do not keep a file pair that Assembly Data does not know. Open each serial with its real partner."""
+    from .pair_history import resolve_pair
+
+    found = resolve_pair(book.db, anode, cathode)
+    if found["paired"] and found["element"] is not None:
+        el = found["element"]
+        key = (compact_nr(found["anode"]), compact_nr(found["cathode"]))
+        if key in book.opened_pairs or book.open_inspection.get(compact_nr(el.element_nr)):
+            return
+        book.opened_pairs.add(key)
+        request = _new_inspection(
+            book,
+            day or date.today(),
+            el.element_nr,
+            el.id,
+            el.electrolyzer,
+            el.position,
+            found["anode"],
+            found["cathode"],
+            el.membrane_nr,
+            el.disassembly_date,
+            el.decommission_reason,
+        )
+        book.open_inspection[compact_nr(el.element_nr)] = request
+        return
+    opened: set[tuple[str, str]] = set()
+    for kind, serial in (("anode", anode), ("cathode", cathode)):
+        if not compact_nr(serial):
+            continue
+        pair = resolve_pair(book.db, serial if kind == "anode" else None, serial if kind == "cathode" else None)
+        a = pair["anode"] or ""
+        c = pair["cathode"] or ""
+        key = (compact_nr(a), compact_nr(c))
+        if key in opened or key in book.opened_pairs:
+            continue
+        opened.add(key)
+        book.opened_pairs.add(key)
+        el = pair["element"]
+        if pair["paired"] and el is not None and book.open_inspection.get(compact_nr(el.element_nr)):
+            continue
+        if pair["paired"] and el is not None:
+            _new_inspection(
+                book,
+                day or date.today(),
+                el.element_nr,
+                el.id,
+                el.electrolyzer,
+                el.position,
+                a,
+                c,
+                el.membrane_nr,
+                el.disassembly_date,
+                el.decommission_reason,
+            )
+        else:
+            _open_piece_inspection(book, a or None, c or None, day)
 
 
 def _new_inspection(book, day, element, element_id, electrolyzer, position, anode, cathode, membrane, disassembly, reason):

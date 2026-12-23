@@ -186,7 +186,11 @@ def _ensure_workflow_redesign() -> None:
     alters = {
         "wf_coating_batches": {"excel_emailed_at": "DATETIME"},
         "wf_coating_packages": {"dispatch_date": "DATE", "expected_return_date": "DATE"},
-        "wf_settings": {"planner_skills": "TEXT"},
+        "wf_settings": {
+            "planner_skills": "TEXT",
+            "inspection_send_limit": "INTEGER DEFAULT 40",
+            "pair_repair_done": "INTEGER DEFAULT 0",
+        },
         "wf_work_order_labors": {"kind": "VARCHAR(10) DEFAULT 'actual'", "data": "TEXT"},
     }
     try:
@@ -887,8 +891,30 @@ def _start_schedulers() -> None:
         from .ready_shop_repair import repair_ready_shop
 
         repaired = repair_ready_shop(db)
-        if renumbered or moved or repaired["deleted"] or repaired["created"] or repaired["changed"] or repaired.get("closed"):
+        from .pair_repair import repair_unpaired_inspections
+
+        paired = repair_unpaired_inspections(db)
+        if (
+            renumbered
+            or moved
+            or repaired["deleted"]
+            or repaired["created"]
+            or repaired["changed"]
+            or repaired.get("closed")
+            or paired["deleted"]
+            or paired["created"]
+            or paired["closed"]
+            or paired["reports"]
+            or paired["segregation"]
+            or paired.get("done")
+        ):
             db.commit()
+            if paired["deleted"] or paired["created"]:
+                logging.getLogger("uvicorn.error").info(
+                    "Unpaired inspection repair removed %s flows and opened %s paired flows",
+                    paired["deleted"],
+                    paired["created"],
+                )
             if repaired["deleted"] or repaired["created"] or repaired["changed"]:
                 logging.getLogger("uvicorn.error").info(
                     "Ready-in-shop repair removed %s duplicate rows and created %s",

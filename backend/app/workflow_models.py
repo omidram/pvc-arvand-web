@@ -261,6 +261,8 @@ class WfSettings(Base):
     sla_hours: Mapped[dict] = mapped_column(JSON, default=dict)
     warn_percent: Mapped[int] = mapped_column(Integer, default=25)
     planner_skills: Mapped[list | None] = mapped_column(JSON)  # jobs offered in the planner's Job combo
+    inspection_send_limit: Mapped[int | None] = mapped_column(Integer, default=40)
+    pair_repair_done: Mapped[int | None] = mapped_column(Integer, default=0)
     updated_by: Mapped[str | None] = mapped_column(String(150))
     updated_at: Mapped[datetime | None] = mapped_column(DateTime)
 

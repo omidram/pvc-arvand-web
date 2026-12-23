@@ -17,9 +17,10 @@ function SlaForm({ initial }: { initial: WfSlaConfig }) {
   const qc = useQueryClient();
   const [hours, setHours] = useState(initial.hours);
   const [warn, setWarn] = useState(initial.warn_percent);
+  const [sendLimit, setSendLimit] = useState(initial.inspection_send_limit ?? 40);
   const [saved, setSaved] = useState(false);
   const save = useMutation({
-    mutationFn: () => workflowApi.saveSettings({ hours, warn_percent: warn }),
+    mutationFn: () => workflowApi.saveSettings({ hours, warn_percent: warn, inspection_send_limit: sendLimit }),
     onSuccess: (data) => {
       qc.setQueryData(["wf", "settings"], data);
       void qc.invalidateQueries({ queryKey: ["wf"] });
@@ -36,6 +37,18 @@ function SlaForm({ initial }: { initial: WfSlaConfig }) {
         <div>
           <Label htmlFor="wf-warn">{t("wfSla.warnPercent")}</Label>
           <Input id="wf-warn" type="number" min={1} max={90} value={warn} onChange={(e) => setWarn(Math.min(90, Math.max(1, Number(e.target.value) || 25)))} />
+        </div>
+        <div>
+          <Label htmlFor="wf-send-limit">{t("wfSla.sendLimit")}</Label>
+          <Input
+            id="wf-send-limit"
+            type="number"
+            min={1}
+            max={500}
+            value={sendLimit}
+            onChange={(e) => setSendLimit(Math.min(500, Math.max(1, Number(e.target.value) || 40)))}
+          />
+          <p className="mt-1 text-xs text-muted-foreground">{t("wfSla.sendLimitHint", { n: initial.inspection_waiting ?? 0, limit: sendLimit })}</p>
         </div>
         <div className="wf-sla-legend">
           <span className="is-ok">{t("wf.sla.state.ok")}</span>

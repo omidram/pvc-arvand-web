@@ -102,6 +102,7 @@ export function DataTable<T extends object>({
   }
 
   return (
+    <div>
     <div
       className="ui-table-wrap max-w-full overflow-auto border-2 border-[var(--win-border-shadow)] [border-style:inset] bg-[var(--win-input)]"
       style={{ maxHeight }}
@@ -218,6 +219,10 @@ export function DataTable<T extends object>({
           )}
         </tbody>
       </table>
+    </div>
+    <p className="dt-count px-1 py-1 text-xs text-[var(--win-muted)]">
+      {t("common.tableCount", { shown: rows.length, total: source.length })}
+    </p>
     </div>
   );
 }

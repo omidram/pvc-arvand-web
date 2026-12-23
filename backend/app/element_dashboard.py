@@ -808,6 +808,15 @@ def _segregation_of(db: Session, kind: str, serial: str):
     if not rows:
         return None
     row = max(rows, key=lambda item: item.id or 0)
+    # A decision from an earlier life must not follow the piece into this dismantle.
+    field = "anode_nr" if kind == "anode" else "cathode_nr"
+    match_life = compact_eq(getattr(models.Element, field), serial)
+    lives = db.query(models.Element).filter(match_life).all() if match_life is not None else []
+    ended = [_as_date(el.disassembly_date) for el in lives if el.disassembly_date is not None]
+    latest_end = max(ended) if ended else None
+    seg_day = _as_date(row.inspection_date) or _as_date(row.disassemble_date) or _as_date(row.decommission_date)
+    if latest_end and (seg_day is None or seg_day < latest_end - timedelta(days=45)):
+        return None
     info = classify_row(row)
     quality = info.get("quality")
     outcome = info.get("outcome")

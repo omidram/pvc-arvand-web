@@ -99,6 +99,7 @@ export function InspectionRequestsPanel({ onOpen }: { onOpen: (id: number) => vo
     <div className="wh-panel-block">
       <Stepper flow="inspection" status="" t={t} />
       <p className="wh-subdesc">{t("wf.insp.hint")}</p>
+      <p className="wh-subdesc">{t("wf.insp.queueCount", { n: meta.data?.inspection_waiting ?? 0, limit: meta.data?.inspection_send_limit ?? 40 })}</p>
       {canRequest ? (
         <form
           className="wh-form"

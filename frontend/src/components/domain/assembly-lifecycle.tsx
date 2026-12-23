@@ -78,7 +78,7 @@ export function AssemblyLifecycleStrip({ picked, onPick }: { picked: LifePick | 
   const counts = useCounts().data?.counts;
   const pool = useQuery({ queryKey: ["workflow", "assembly-pool"], queryFn: workflowApi.assemblyPool, staleTime: 30_000 });
   const flow = useQuery({ queryKey: ["element-dashboard", "flow"], queryFn: elementDashboardApi.flow, staleTime: 30_000 });
-  const stock = [...(pool.data?.reusable ?? []), ...(pool.data?.purchased ?? []), ...(pool.data?.recoated ?? [])];
+  const stock = [...(pool.data?.reusable ?? []), ...(pool.data?.purchased ?? []), ...(pool.data?.recoated ?? []), ...(pool.data?.unplaced ?? [])];
   const waiting = pool.data
     ? {
         anode: stock.filter((row) => row.kind === "anode").length,

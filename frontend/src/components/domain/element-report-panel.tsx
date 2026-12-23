@@ -165,7 +165,8 @@ function AssemblyStockSummary({ board }: { board?: ElementBoard }) {
     { key: "medium", label: t("elDash.report.stockMedium"), anode: board?.stock_medium?.anode ?? countSide(data?.reusable || [], "anode", "medium"), cathode: board?.stock_medium?.cathode ?? countSide(data?.reusable || [], "cathode", "medium") },
     { key: "purchased", label: t("assemblyStock.purchased"), anode: countSide(data?.purchased || [], "anode"), cathode: countSide(data?.purchased || [], "cathode") },
     { key: "recoated", label: t("assemblyStock.recoated"), anode: countSide(data?.recoated || [], "anode"), cathode: countSide(data?.recoated || [], "cathode") },
-  ].filter((row) => row.key === "purchased" || row.key === "recoated" || row.anode + row.cathode > 0);
+    { key: "unplaced", label: t("assemblyStock.unplaced"), anode: countSide(data?.unplaced || [], "anode"), cathode: countSide(data?.unplaced || [], "cathode") },
+  ].filter((row) => row.key === "purchased" || row.key === "recoated" || row.key === "unplaced" || row.anode + row.cathode > 0);
   if (!rows.length) return null;
   const anodeTotal = rows.reduce((sum, row) => sum + row.anode, 0);
   const cathodeTotal = rows.reduce((sum, row) => sum + row.cathode, 0);
@@ -221,7 +222,7 @@ function AssemblyStockSummary({ board }: { board?: ElementBoard }) {
       </table>
       <SerialStrip
         title={t("elDash.report.assemblySerials")}
-        rows={[...(data?.purchased ?? []), ...(data?.recoated ?? [])]}
+        rows={[...(data?.purchased ?? []), ...(data?.recoated ?? []), ...(data?.unplaced ?? [])]}
       />
       </>
       ) : null}
@@ -232,6 +233,7 @@ function AssemblyStockSummary({ board }: { board?: ElementBoard }) {
 function sourceLabel(t: (path: string, vars?: Record<string, string | number | null | undefined>) => string, row: AssemblyPoolRow) {
   if (row.source === "purchased") return t("assemblyStock.purchased");
   if (row.source === "recoated") return t("assemblyStock.recoated");
+  if (row.source === "unplaced") return t("assemblyStock.unplaced");
   const grade = coatingGrade(row.quality);
   if (grade === "good") return t("elDash.report.stockGood");
   if (grade === "medium") return t("elDash.report.stockMedium");

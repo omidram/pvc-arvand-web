@@ -411,6 +411,25 @@ def _settings_row(db: Session) -> WfSettings:
     return row
 
 
+DEFAULT_INSPECTION_SEND_LIMIT = 40
+
+
+def inspection_send_limit(db: Session) -> int:
+    row = db.get(WfSettings, 1)
+    value = getattr(row, "inspection_send_limit", None) if row is not None else None
+    try:
+        limit = int(value) if value is not None else DEFAULT_INSPECTION_SEND_LIMIT
+    except (TypeError, ValueError):
+        limit = DEFAULT_INSPECTION_SEND_LIMIT
+    return max(1, min(limit, 500))
+
+
+def inspection_waiting_count(db: Session) -> int:
+    return (
+        db.query(func.count(WfInspectionRequest.id)).filter(WfInspectionRequest.status == "await_inspection").scalar() or 0
+    )
+
+
 def sla_config(db: Session) -> dict:
     row = db.get(WfSettings, 1)
     saved = (row.sla_hours or {}) if row else {}
@@ -419,7 +438,12 @@ def sla_config(db: Session) -> dict:
         for flow, stages in DEFAULT_SLA.items()
     }
     warn = row.warn_percent if row and row.warn_percent is not None else DEFAULT_WARN_PERCENT
-    return {"hours": hours, "warn_percent": warn}
+    return {
+        "hours": hours,
+        "warn_percent": warn,
+        "inspection_send_limit": inspection_send_limit(db),
+        "inspection_waiting": inspection_waiting_count(db),
+    }
 
 
 def _stage_since(db: Session, flow: str, record: Any) -> datetime:
@@ -669,12 +693,15 @@ def meta(db: Session = Depends(get_db), user: models.User = Depends(get_current_
         "can_request_assemble": _can_request_assemble(db, user),
         "delay_parties": list(DELAY_PARTIES),
         "sla": sla_config(db),
+        "inspection_send_limit": inspection_send_limit(db),
+        "inspection_waiting": inspection_waiting_count(db),
     }
 
 
 class SlaIn(BaseModel):
     hours: dict[str, dict[str, int]]
     warn_percent: int = Field(ge=1, le=90)
+    inspection_send_limit: int | None = Field(default=None, ge=1, le=500)
 
 
 @router.get("/settings")
@@ -698,6 +725,8 @@ def put_settings(body: SlaIn, db: Session = Depends(get_db), user: models.User =
     row = _settings_row(db)
     row.sla_hours = clean
     row.warn_percent = body.warn_percent
+    if body.inspection_send_limit is not None:
+        row.inspection_send_limit = int(body.inspection_send_limit)
     row.updated_by = _display(user)
     row.updated_at = _now()
     db.commit()
@@ -1005,9 +1034,11 @@ def cartable_desk(db: Session = Depends(get_db), user: models.User = Depends(get
             "reusable": len(pool.get("reusable") or []),
             "purchased": len(pool.get("purchased") or []),
             "recoated": len(pool.get("recoated") or []),
+            "unplaced": len(pool.get("unplaced") or []),
             "reusable_preview": (pool.get("reusable") or [])[:6],
             "purchased_preview": (pool.get("purchased") or [])[:4],
             "recoated_preview": (pool.get("recoated") or [])[:4],
+            "unplaced_preview": (pool.get("unplaced") or [])[:4],
         }
 
     if {"c90", "cellshop"} & set(desk_groups):
@@ -1029,6 +1060,8 @@ def cartable_desk(db: Session = Depends(get_db), user: models.User = Depends(get
                 "pool": pool_snap,
                 "recent_assemblies": _recent_by_date(db, "assembly_date"),
                 "recent_disassemblies": _recent_by_date(db, "disassembly_date"),
+                "inspection_waiting": inspection_waiting_count(db),
+                "inspection_send_limit": inspection_send_limit(db),
                 **shop_counts,
             }
         if "cellshop" in desk_groups:
@@ -1040,6 +1073,8 @@ def cartable_desk(db: Session = Depends(get_db), user: models.User = Depends(get
             }
     if "inspection" in desk_groups:
         snapshots["inspection"] = {
+            "inspection_waiting": inspection_waiting_count(db),
+            "inspection_send_limit": inspection_send_limit(db),
             "await_inspection": sum(
                 1 for r in waiting if r.get("flow") == "inspection" and r.get("status") == "await_inspection"
             ),
@@ -1087,6 +1122,8 @@ def cartable_desk(db: Session = Depends(get_db), user: models.User = Depends(get
         "waiting": waiting,
         "by_group": by_group,
         "snapshots": snapshots,
+        "inspection_send_limit": inspection_send_limit(db),
+        "inspection_waiting": inspection_waiting_count(db),
     }
 
 
@@ -3414,9 +3451,13 @@ def _cell_card(db: Session, r: WfInspectionRequest) -> dict | None:
 
 
 def _finish_if_both(db: Session, r: WfInspectionRequest, actor: Any) -> bool:
-    """The request stays open until the inspector form is attached and both groups have judged anode and cathode."""
-    if r.status in CLOSED or not r.report_id:
+    """The request stays open until both groups have judged anode and cathode."""
+    if r.status in CLOSED:
         return False
+    if not r.report_id:
+        found = _insp_candidates(db, r)
+        if found:
+            r.report_id = found[0]["id"]
     kinds = _piece_kinds(r)
     dec = _decision_map(r)
     if not (_side_ready(dec, "inspection", kinds) and _side_ready(dec, "process", kinds)):
@@ -3481,15 +3522,37 @@ def _insp_actions(db: Session, r: WfInspectionRequest, user: models.User) -> lis
     return acts
 
 
+def _report_fits(r: WfInspectionRequest, report: models.InspectionReport) -> bool:
+    anode = report.anode_nr or report.electrode_nr_anode
+    cathode = report.cathode_nr or report.electrode_nr_cathode
+    if compact_nr(r.element_nr) and compact_nr(report.element_nr) == compact_nr(r.element_nr):
+        return True
+    return _insp_belongs(r, report.element_nr, anode, cathode) or (
+        bool(compact_nr(r.anode_nr) and compact_nr(r.cathode_nr))
+        and compact_nr(anode) == compact_nr(r.anode_nr)
+        and compact_nr(cathode) == compact_nr(r.cathode_nr)
+    )
+
+
 def _insp_candidates(db: Session, r: WfInspectionRequest) -> list[dict]:
-    """Element Inspection forms that could belong to this request (same element, anode or cathode)."""
+    """Element Inspection forms that belong to this request: same element, or the same anode and cathode."""
     index = _report_index(db)
     ids: set[int] = set()
     for kind, value in (("element", r.element_nr), ("anode", r.anode_nr), ("cathode", r.cathode_nr)):
         for day, rid in index.get((kind, compact_nr(value)), []) if compact_nr(value) else []:
             if r.disassembly_date is None or day is None or day >= r.disassembly_date:
                 ids.add(rid)
-    return [b for b in (_report_brief(db, i) for i in sorted(ids, reverse=True)[:20]) if b]
+    out = []
+    for rid in sorted(ids, reverse=True):
+        report = db.get(models.InspectionReport, rid)
+        if report is None or not _report_fits(r, report):
+            continue
+        brief = _report_brief(db, rid)
+        if brief:
+            out.append(brief)
+        if len(out) >= 20:
+            break
+    return out
 
 
 def _insp_detail(db: Session, r: WfInspectionRequest, user: models.User) -> dict:
@@ -3549,11 +3612,34 @@ def _life_of(db: Session, element_nr: str | None = None, kind: str | None = None
     return max(rows, key=svc._life_key) if rows else None
 
 
+def _insp_belongs(r: WfInspectionRequest, element_nr: str | None, anode_nr: str | None, cathode_nr: str | None) -> bool:
+    """A shared anode or cathode alone is not the same inspection.
+
+    Launch flows with no element number often hold one serial from one element
+    and the other serial from another. Those must not hide the real element's DS.
+    """
+    element = compact_nr(element_nr)
+    anode = compact_nr(anode_nr)
+    cathode = compact_nr(cathode_nr)
+    mine_e = compact_nr(r.element_nr)
+    mine_a = compact_nr(r.anode_nr)
+    mine_c = compact_nr(r.cathode_nr)
+    if element:
+        if mine_e == element:
+            return True
+        return bool(not mine_e and anode and cathode and mine_a == anode and mine_c == cathode)
+    if anode and cathode:
+        return mine_a == anode and mine_c == cathode
+    if anode:
+        return mine_a == anode
+    if cathode:
+        return mine_c == cathode
+    return False
+
+
 def _open_insp_for(db: Session, element_nr: str | None, anode_nr: str | None, cathode_nr: str | None) -> WfInspectionRequest | None:
-    keys = {("e", compact_nr(element_nr)), ("a", compact_nr(anode_nr)), ("c", compact_nr(cathode_nr))} - {("e", ""), ("a", ""), ("c", "")}
     for r in db.query(WfInspectionRequest).filter(WfInspectionRequest.status.notin_(CLOSED)):
-        mine = {("e", compact_nr(r.element_nr)), ("a", compact_nr(r.anode_nr)), ("c", compact_nr(r.cathode_nr))}
-        if keys & mine:
+        if _insp_belongs(r, element_nr, anode_nr, cathode_nr):
             return r
     return None
 
@@ -3662,10 +3748,21 @@ def create_inspection_request(body: InspCreateIn, db: Session = Depends(get_db),
         el = _life_of(db, element_nr=body.element_nr)
         if el is None:
             raise HTTPException(404, f"Element {body.element_nr} is not in Assembly Data")
-    elif (body.anode_nr or "").strip():
-        el = _life_of(db, kind="anode", serial=body.anode_nr)
-    elif (body.cathode_nr or "").strip():
-        el = _life_of(db, kind="cathode", serial=body.cathode_nr)
+    elif (body.anode_nr or "").strip() or (body.cathode_nr or "").strip():
+        from ..pair_history import resolve_pair
+
+        found = resolve_pair(db, body.anode_nr, body.cathode_nr)
+        if found["mismatch"]:
+            raise HTTPException(409, "This anode and cathode were not a pair on the same element")
+        if found["anode"]:
+            body.anode_nr = found["anode"]
+        if found["cathode"]:
+            body.cathode_nr = found["cathode"]
+        el = found["element"]
+        if el is None and (body.anode_nr or "").strip():
+            el = _life_of(db, kind="anode", serial=body.anode_nr)
+        if el is None and (body.cathode_nr or "").strip():
+            el = _life_of(db, kind="cathode", serial=body.cathode_nr)
     else:
         raise HTTPException(400, "Enter the element, anode or cathode number")
     existing = _open_insp_for(db, el.element_nr if el is not None else None, body.anode_nr or (el.anode_nr if el else None), body.cathode_nr or (el.cathode_nr if el else None))
@@ -3711,6 +3808,14 @@ def inspection_send(request_id: int, body: InspSendIn, db: Session = Depends(get
             filled[source] = value[:4000]
     if missing:
         raise HTTPException(400, "C-90 must fill these before the form is sent to inspection: " + ", ".join(missing))
+    if r.status == "await_request":
+        waiting = inspection_waiting_count(db)
+        limit = inspection_send_limit(db)
+        if waiting >= limit:
+            raise HTTPException(
+                409,
+                f"Inspection already has {waiting} pieces waiting. The limit is {limit}. Send another after inspection finishes some of them.",
+            )
     for source, value in filled.items():
         setattr(r, source, value)
     if r.report_id:
@@ -4155,7 +4260,7 @@ class _System:
 def inspection_on_disassembly(db: Session, el: models.Element, actor: Any) -> None:
     """A disassembled element waits in C-90's cartable until C-90 sends the inspection request."""
     day = svc._as_date(el.disassembly_date)
-    if day is None or not (0 <= (date.today() - day).days <= AUTO_REQUEST_DAYS):
+    if day is None:
         return
     from .work_orders import ensure_work_order_for_disassembly
 
@@ -4172,7 +4277,12 @@ def inspection_on_disassembly(db: Session, el: models.Element, actor: Any) -> No
 
 
 def inspection_on_element_dismantled(db: Session, element_nr: str, actor: Any) -> None:
-    el = _life_of(db, element_nr=element_nr)
+    key = compact_nr(element_nr)
+    rows = db.query(models.Element).filter(models.Element.element_nr == element_nr).all()
+    if not rows and key:
+        rows = db.query(models.Element).filter(func.upper(func.replace(models.Element.element_nr, " ", "")) == key).all()
+    dismantled = [row for row in rows if row.disassembly_date is not None]
+    el = max(dismantled, key=svc._life_key) if dismantled else _life_of(db, element_nr=element_nr)
     if el is not None:
         inspection_on_disassembly(db, el, actor)
 
@@ -4180,10 +4290,9 @@ def inspection_on_element_dismantled(db: Session, element_nr: str, actor: Any) -
 def inspection_report_saved(db: Session, report: models.InspectionReport) -> None:
     """crud after_save hook: an Element Inspection saved for an element closes its open inspection request."""
     db.flush()
-    keys = {("e", compact_nr(report.element_nr)), ("a", compact_nr(report.anode_nr)), ("a", compact_nr(report.electrode_nr_anode)),
-            ("c", compact_nr(report.cathode_nr)), ("c", compact_nr(report.electrode_nr_cathode))}
-    keys = {k for k in keys if k[1]}
-    if not keys:
+    anode = report.anode_nr or report.electrode_nr_anode
+    cathode = report.cathode_nr or report.electrode_nr_cathode
+    if not (compact_nr(report.element_nr) or compact_nr(anode) or compact_nr(cathode)):
         return
     day = svc._as_date(report.inspection_date)
     actor = _System(report.inspector_name or report.sign_insp_name or "Element Inspection")
@@ -4191,8 +4300,7 @@ def inspection_report_saved(db: Session, report: models.InspectionReport) -> Non
     if donor is not None:
         _copy_request_deposits(db, donor, report)
     for r in db.query(WfInspectionRequest).filter(WfInspectionRequest.status.notin_(CLOSED)).all():
-        mine = {("e", compact_nr(r.element_nr)), ("a", compact_nr(r.anode_nr)), ("c", compact_nr(r.cathode_nr))}
-        if not keys & mine:
+        if not _insp_belongs(r, report.element_nr, anode, cathode):
             continue
         if r.disassembly_date and day and day < r.disassembly_date:
             continue
@@ -4531,7 +4639,7 @@ def _pool_row(db: Session, kind: str, serial: str) -> dict | None:
     if not key:
         return None
     pool = assembly_pool(db)
-    for source in ("reusable", "purchased", "recoated"):
+    for source in ("reusable", "purchased", "recoated", "unplaced"):
         for row in pool.get(source) or []:
             if row.get("kind") == kind and compact_nr(row.get("serial")) == key:
                 return row
@@ -5826,10 +5934,12 @@ def _pool_item(**kwargs: Any) -> dict:
 def assembly_pool(db: Session = Depends(get_db)):
     """Pieces the cell shop may pick when assembling a new element.
 
-    Three stocks, each still free (not sitting on an open assembly):
+    Stocks, each still free (not sitting on an open assembly):
     reusable — inspection and process both called it reusable
     purchased — registered on a purchase and never mounted
     recoated — back from a coating company and not assembled since that return
+    unplaced — in the catalog, not mounted, not waiting for segregation, not in
+    the warehouse cycle, and not written off
     """
     global _POOL_CACHE
     now = time.monotonic()
@@ -6009,7 +6119,85 @@ def _assembly_pool(db: Session) -> dict:
                 )
             )
 
+    listed = {(row["kind"], compact_nr(row["serial"])) for row in reusable + purchased + recoated}
+    latest_seg: dict[tuple[str, str], Any] = {}
+    for row in rows:
+        kind = (row.electrode_kind or "").lower()
+        key = compact_nr(row.serial_nr)
+        if kind in ("anode", "cathode") and key and (kind, key) not in latest_seg:
+            latest_seg[(kind, key)] = row
+    waiting_insp: set[tuple[str, str]] = set()
+    for req in db.query(WfInspectionRequest).filter(WfInspectionRequest.status.notin_(CLOSED)).all():
+        for kind, raw in (("anode", req.anode_nr), ("cathode", req.cathode_nr)):
+            key = compact_nr(raw)
+            if key:
+                waiting_insp.add((kind, key))
+    held: set[tuple[str, str]] = set()
+    for state in db.query(models.WhElementState).all():
+        kind = (state.element_kind or "").lower()
+        key = compact_nr(state.serial)
+        if kind in ("anode", "cathode") and key and state.lifecycle_status in (
+            "ready_dispatch",
+            "at_coater",
+            "pending_receive",
+            "decommissioned",
+        ):
+            held.add((kind, key))
+    latest_end: dict[tuple[str, str], date] = {}
+    for el in mounted:
+        day = _pool_day(el.disassembly_date)
+        if day is None:
+            continue
+        for kind, raw in (("anode", el.anode_nr), ("cathode", el.cathode_nr)):
+            key = compact_nr(raw)
+            if key and day >= latest_end.get((kind, key), date.min):
+                latest_end[(kind, key)] = day
+    catalogs = {
+        "anode": db.query(models.Anode.anode_nr, models.Anode.manufacturer, models.Anode.decommission_date).all(),
+        "cathode": db.query(models.Cathode.cathode_nr, models.Cathode.manufacturer, models.Cathode.decommission_date).all(),
+    }
+    unplaced: list[dict] = []
+    for kind, catalog in catalogs.items():
+        for serial, manufacturer, decommission in catalog:
+            key = compact_nr(serial)
+            if not key or (kind, key) in listed or (kind, key) in busy or (kind, key) in waiting_insp or (kind, key) in held:
+                continue
+            if decommission:
+                continue
+            seg = latest_seg.get((kind, key))
+            end = latest_end.get((kind, key))
+            if end is not None:
+                seg_day = _pool_day(seg.inspection_date) or _pool_day(seg.disassemble_date) or _pool_day(seg.decommission_date) if seg is not None else None
+                if seg is None or seg_day is None or seg_day < end - timedelta(days=45):
+                    continue
+                outcome = classify_row(seg).get("outcome")
+                if outcome in ("undecided", "rate_off", "coating_problem", "mechanical_problem"):
+                    continue
+            elif seg is not None:
+                outcome = classify_row(seg).get("outcome")
+                if outcome in ("rate_off", "coating_problem", "mechanical_problem"):
+                    continue
+            unplaced.append(
+                _pool_item(
+                    source="unplaced",
+                    kind=kind,
+                    serial=spelled(kind, serial),
+                    company=manufacturer,
+                    quality=getattr(seg, "coating_quality", None) if seg is not None else None,
+                    detail=None,
+                    ref=None,
+                    date=end,
+                    pair_serial=getattr(seg, "pair_serial_nr", None) if seg is not None else None,
+                    in_catalog=True,
+                )
+            )
+
     def newest(items: list[dict]) -> list[dict]:
         return sorted(items, key=lambda row: row.get("date") or "", reverse=True)
 
-    return {"reusable": newest(reusable), "purchased": newest(purchased), "recoated": newest(recoated)}
+    return {
+        "reusable": newest(reusable),
+        "purchased": newest(purchased),
+        "recoated": newest(recoated),
+        "unplaced": newest(unplaced),
+    }
