@@ -44,7 +44,6 @@ router = build_crud_router(
     default_order="inspection_date",
     prepare=_require_filled,
     after_save=_after_save,
-    list_defer=["sign_insp_image", "sign_maint_image", "sign_proc_image"],
 )
 
 grids_router = APIRouter(prefix="/inspections/{inspection_id}/grids", tags=["inspections"])

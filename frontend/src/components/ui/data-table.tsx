@@ -69,6 +69,7 @@ export function DataTable<T extends object>({
   const source = data ?? [];
   const pageSize = 250;
   const [page, setPage] = useState(0);
+  const shownKey = useRef<string | null>(null);
   const sheet = useSheetFilters(columns, source);
   const textFilters = filters ?? sheet.filters;
   const pickFilters = valueFilters ?? sheet.valueFilters;
@@ -93,12 +94,19 @@ export function DataTable<T extends object>({
 
   useEffect(() => {
     setPage(0);
-  }, [source, textFilters, pickFilters, activeSortKey, activeSortDir]);
+  }, [textFilters, pickFilters, activeSortKey, activeSortDir]);
 
   useEffect(() => {
-    if (selectedKey == null) return;
+    if (selectedKey == null) {
+      shownKey.current = null;
+      return;
+    }
+    // Go to the selected row once. A background refresh must not pull the reader back from another page.
+    if (shownKey.current === String(selectedKey)) return;
     const idx = rows.findIndex((row) => String((row as Record<string, unknown>)[keyField as string]) === String(selectedKey));
-    if (idx >= 0) setPage(Math.floor(idx / pageSize));
+    if (idx < 0) return;
+    shownKey.current = String(selectedKey);
+    setPage(Math.floor(idx / pageSize));
   }, [rows, selectedKey, keyField]);
 
   useEffect(() => {

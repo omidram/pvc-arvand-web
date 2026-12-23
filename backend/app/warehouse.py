@@ -7,8 +7,6 @@ save in any of those forms shows up here on the next read.
 from __future__ import annotations
 
 import re
-import threading
-import time
 from collections import defaultdict
 from datetime import date, datetime
 from io import BytesIO
@@ -26,7 +24,7 @@ BUCKETS = ("on_rack", "out_repair", "pending", "ok", "not_ok")
 def compact_nr(value) -> str:
     if value is None:
         return ""
-    return re.sub(r"\s+", "", str(value)).strip().upper()
+    return "".join(str(value).split()).upper()
 
 
 def compact_eq(column, value):
@@ -59,17 +57,6 @@ def load_shutdown_windows(db: Session) -> list[tuple]:
         hit = ShutdownWindows((row.plant_part, row.shutdown_time, row.startup_time) for row in rows if row.shutdown_time)
         db.info["pvc_shutdowns"] = hit
     return hit
-
-
-BOARD_CACHE_SECONDS = 45
-_BOARD_CACHE: dict[str, tuple[float, dict]] = {}
-_BOARD_LOCK = threading.Lock()
-_BOARD_WAIT: dict[str, threading.Event] = {}
-
-
-def clear_board_cache() -> None:
-    with _BOARD_LOCK:
-        _BOARD_CACHE.clear()
 
 
 def rows_of(db: Session, model) -> list:
@@ -461,39 +448,10 @@ def _full_board(db: Session, kind: str) -> dict:
     }
 
 
-def _cached_full_board(db: Session, kind: str) -> dict:
-    while True:
-        with _BOARD_LOCK:
-            hit = _BOARD_CACHE.get(kind)
-            now = time.monotonic()
-            if hit is not None and now - hit[0] < BOARD_CACHE_SECONDS:
-                return hit[1]
-            waiter = _BOARD_WAIT.get(kind)
-            if waiter is None:
-                waiter = threading.Event()
-                _BOARD_WAIT[kind] = waiter
-                leader = True
-            else:
-                leader = False
-        if not leader:
-            waiter.wait(180)
-            continue
-        try:
-            value = _full_board(db, kind)
-        except BaseException:
-            with _BOARD_LOCK:
-                _BOARD_WAIT.pop(kind, None)
-            waiter.set()
-            raise
-        with _BOARD_LOCK:
-            _BOARD_CACHE[kind] = (time.monotonic(), value)
-            _BOARD_WAIT.pop(kind, None)
-        waiter.set()
-        return value
-
-
 def build_board(db: Session, kind: str, bucket: str | None = None, q: str | None = None, limit: int = 2500) -> dict:
-    full = _cached_full_board(db, kind)
+    from .element_dashboard import cached_full_board  # late: element_dashboard imports this module
+
+    full = cached_full_board(db, kind)
     items = list(full["items"])
     if bucket == "warehouse":
         items = [item for item in items if item["bucket"] != "on_rack"]

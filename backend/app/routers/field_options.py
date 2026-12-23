@@ -10,7 +10,6 @@ defined, renamed (optionally in all records) or removed.
 from __future__ import annotations
 
 import re
-import time
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -23,13 +22,6 @@ from ..database import get_db
 from ..workflow_models import MembraneStock, MembraneStockMove
 
 router = APIRouter(prefix="/field-options", tags=["field-options"])
-
-_VALUES_CACHE: dict[str, tuple[float, dict[str, list[str]]]] = {}
-_VALUES_TTL = 60.0
-
-
-def clear_values_cache() -> None:
-    _VALUES_CACHE.clear()
 
 _COMMON = ["assembly_group", "manufacturer", "tank", "contact_strip", "electrode_support", "electrode_shape", "coating"]
 _ELECTRODE_TAIL = ["inlet_system", "standpipe_diameter", "flange_width", "batch", "generation"]
@@ -547,13 +539,7 @@ def catalog():
 def values(table: str = Query(...), db: Session = Depends(get_db)):
     """``{field: [value, ...]}`` for every combo field of a table (used by the data-entry forms)."""
     _, fields = _check(table)
-    hit = _VALUES_CACHE.get(table)
-    now = time.monotonic()
-    if hit is not None and now - hit[0] < _VALUES_TTL:
-        return hit[1]
-    payload = {field: [i["value"] for i in _items(db, table, field)] for field in fields}
-    _VALUES_CACHE[table] = (now, payload)
-    return payload
+    return {field: [i["value"] for i in _items(db, table, field)] for field in fields}
 
 
 @router.get("/items")

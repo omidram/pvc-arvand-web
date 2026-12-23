@@ -805,6 +805,16 @@ export function MonthFlow({ compact }: { compact: boolean }) {
       {!picked ? <p className="er-flow-hint">{t("elDash.report.whyHint")}</p> : null}
       <div className={`er-flow-body${picked ? " has-detail" : ""}`}>
       <div className="er-flow-chart" style={{ height: compact ? 260 : 300 }}>
+        {series.isPending ? (
+          <p className="er-flow-hint">{t("common.loading")}</p>
+        ) : series.isError && !series.data ? (
+          <p className="er-flow-hint">
+            {(series.error as Error).message}{" "}
+            <button type="button" className="er-flow-chip" onClick={() => void series.refetch()}>
+              {t("common.refresh")}
+            </button>
+          </p>
+        ) : (
         <ResponsiveContainer width="100%" height="100%">
           <LineChart
             data={shown}
@@ -828,6 +838,7 @@ export function MonthFlow({ compact }: { compact: boolean }) {
             <Line type="monotone" dataKey="segregated" name={t("elDash.flow.segregated")} stroke="#0f766e" strokeWidth={2.4} dot={{ r: 2 }} activeDot={{ r: 5 }} />
           </LineChart>
         </ResponsiveContainer>
+        )}
       </div>
       {picked ? (
       <div className="er-flow-why">

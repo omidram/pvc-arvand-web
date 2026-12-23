@@ -4,7 +4,7 @@ from typing import Any, Type
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel
-from sqlalchemy.orm import Session, attributes, defer
+from sqlalchemy.orm import Session
 
 from .auth import require_admin
 from .database import get_db
@@ -27,7 +27,6 @@ def build_crud_router(
     transform: Callable[[Any], None] | None = None,
     required_fields: list[str] | None = None,
     sort_key: Callable[[Any], Any] | None = None,
-    list_defer: list[str] | None = None,
     after_save: Callable[[Session, Any], None] | None = None,
     after_delete: Callable[[Session, Any], None] | None = None,
     after_commit: Callable[[], None] | None = None,
@@ -38,7 +37,6 @@ def build_crud_router(
     search_fields = search_fields or []
     pk_column = getattr(model, pk_field)
     export_fields = list(read_schema.model_fields.keys())
-    deferred = [name for name in (list_defer or []) if hasattr(model, name)]
 
     def _read(obj: Any):
         item = read_schema.model_validate(obj)
@@ -48,8 +46,6 @@ def build_crud_router(
 
     def _query_list(q: str | None, skip: int, limit: int, db: Session):
         query = db.query(model)
-        if deferred:
-            query = query.options(*[defer(getattr(model, name)) for name in deferred])
         if q and search_fields:
             from sqlalchemy import or_
 
@@ -59,15 +55,8 @@ def build_crud_router(
         if default_order and hasattr(model, default_order):
             query = query.order_by(getattr(model, default_order).desc())
         if sort_key is not None:
-            rows = sorted(query.all(), key=sort_key)[skip : skip + limit]
-        else:
-            rows = query.offset(skip).limit(limit).all()
-        if deferred:
-            # Leave signature images unread. Touching a deferred column would load each blob.
-            for obj in rows:
-                for name in deferred:
-                    attributes.set_committed_value(obj, name, None)
-        return rows
+            return sorted(query.all(), key=sort_key)[skip : skip + limit]
+        return query.offset(skip).limit(limit).all()
 
     def _blank(value: Any) -> bool:
         return value is None or (isinstance(value, str) and not value.strip())

@@ -735,18 +735,16 @@ def put_settings(body: SlaIn, db: Session = Depends(get_db), user: models.User =
 
 
 _RESUME_AT = 0.0
-_POOL_CACHE: tuple[float, dict] | None = None
-_CARTABLE_CACHE: dict[int, tuple[float, list]] = {}
-_CARTABLE_WAIT: dict[int, threading.Event] = {}
-_CARTABLE_LOCK = threading.Lock()
-_CARTABLE_TTL = 8.0
+_POOL_CACHE: dict[int, tuple[float, dict]] = {}  # one entry per database, so demo and live never mix
+_POOL_GENERATION = 0
+_POOL_BUILD = threading.Lock()
+_POOL_SECONDS = 30
 
 
 def clear_pool_cache() -> None:
-    global _POOL_CACHE
-    _POOL_CACHE = None
-    with _CARTABLE_LOCK:
-        _CARTABLE_CACHE.clear()
+    global _POOL_GENERATION
+    _POOL_GENERATION += 1
+    _POOL_CACHE.clear()
 
 
 def _resume_parked_cell_requests(db: Session) -> None:
@@ -830,38 +828,6 @@ def _cartable(db: Session, user: models.User) -> list[dict]:
     After an action the status belongs to the next group, so the row leaves.
     Administrators still receive every open flow.
     """
-    uid = int(user.id)
-    while True:
-        with _CARTABLE_LOCK:
-            hit = _CARTABLE_CACHE.get(uid)
-            now = time.monotonic()
-            if hit is not None and now - hit[0] < _CARTABLE_TTL:
-                return hit[1]
-            waiter = _CARTABLE_WAIT.get(uid)
-            if waiter is None:
-                waiter = threading.Event()
-                _CARTABLE_WAIT[uid] = waiter
-                leader = True
-            else:
-                leader = False
-        if not leader:
-            waiter.wait(60)
-            continue
-        try:
-            rows = _cartable_build(db, user)
-        except BaseException:
-            with _CARTABLE_LOCK:
-                _CARTABLE_WAIT.pop(uid, None)
-            waiter.set()
-            raise
-        with _CARTABLE_LOCK:
-            _CARTABLE_CACHE[uid] = (time.monotonic(), rows)
-            _CARTABLE_WAIT.pop(uid, None)
-        waiter.set()
-        return rows
-
-
-def _cartable_build(db: Session, user: models.User) -> list[dict]:
     _resume_parked_cell_requests(db)
     groups = _groups(db, user, "edit")
     if not groups:
@@ -5987,13 +5953,30 @@ def assembly_pool(db: Session = Depends(get_db)):
     unplaced — in the catalog, not mounted, not waiting for segregation, not in
     the warehouse cycle, and not written off
     """
-    global _POOL_CACHE
-    now = time.monotonic()
-    if _POOL_CACHE is not None and now - _POOL_CACHE[0] < 30:
-        return _POOL_CACHE[1]
-    payload = _assembly_pool(db)
-    _POOL_CACHE = (now, payload)
-    return payload
+    key = id(db.get_bind())
+
+    def fresh() -> dict | None:
+        hit = _POOL_CACHE.get(key)
+        return hit[1] if hit is not None and time.monotonic() - hit[0] < _POOL_SECONDS else None
+
+    ready = fresh()
+    if ready is not None:
+        return ready
+    # A request that is saving must not wait here for long: the builder may be waiting for that save.
+    alone = _POOL_BUILD.acquire(timeout=5)
+    try:
+        ready = fresh()  # another request may have built it while this one waited
+        if ready is not None:
+            return ready
+        seen = _POOL_GENERATION
+        payload = _assembly_pool(db)
+        # Age counts from the end of the build; a save during the build must not leave old rows behind.
+        if seen == _POOL_GENERATION:
+            _POOL_CACHE[key] = (time.monotonic(), payload)
+        return payload
+    finally:
+        if alone:
+            _POOL_BUILD.release()
 
 
 def _assembly_pool(db: Session) -> dict:
@@ -6010,12 +5993,17 @@ def _assembly_pool(db: Session) -> dict:
         models.Element.assembly_date,
         models.Element.disassembly_date,
     ).all()
-    closed_lives = [el for el in mounted if el.disassembly_date is not None]
     from ..assembly_integrity import released_by_copy
+
+    # Only the closed rows of the same element number can release an open copy.
+    closed_lives: dict[str, list] = {}
+    for el in mounted:
+        if el.disassembly_date is not None:
+            closed_lives.setdefault(compact_nr(el.element_nr), []).append(el)
 
     for el in mounted:
         assembled = _pool_day(el.assembly_date)
-        released = el.disassembly_date is None and released_by_copy(el, closed_lives)
+        released = el.disassembly_date is None and released_by_copy(el, closed_lives.get(compact_nr(el.element_nr), []))
         for kind, raw in (("anode", el.anode_nr), ("cathode", el.cathode_nr)):
             key = compact_nr(raw)
             if not key:

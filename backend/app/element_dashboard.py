@@ -43,18 +43,6 @@ def clear_cache() -> None:
         clear_pool_cache()
     except Exception:  # noqa: BLE001 — workflow router is not loaded during early imports
         pass
-    try:
-        from .warehouse import clear_board_cache
-
-        clear_board_cache()
-    except Exception:  # noqa: BLE001
-        pass
-    try:
-        from .routers.field_options import clear_values_cache
-
-        clear_values_cache()
-    except Exception:  # noqa: BLE001
-        pass
 
 
 def _freeze(value: Any) -> Any:
@@ -116,6 +104,14 @@ def _memo(fn):
             return value
 
     return wrapper
+
+
+@_memo
+def cached_full_board(db: Session, kind: str) -> dict[str, Any]:
+    """Every classified serial of one kind, shared by the warehouse tabs, searches and the dashboard."""
+    from .warehouse import _full_board
+
+    return _full_board(db, kind)
 
 
 LIST_LIMIT = 400  # rows of the longest "to do" lists sent to the browser (counts are always complete)
@@ -1687,7 +1683,14 @@ def _dated_events(db: Session) -> list[dict[str, Any]]:
         ("disassembly_date", "disassembled"),
     )
     events: list[dict[str, Any]] = []
-    for el in rows_of(db, models.Element):
+    for el in db.query(
+        models.Element.element_nr,
+        models.Element.assembly_date,
+        models.Element.commissioning_date,
+        models.Element.decommissioning_date,
+        models.Element.disassembly_date,
+        models.Element.decommission_reason,
+    ).all():
         reason = (el.decommission_reason or "").strip() or None
         nr = "" if el.element_nr is None else str(el.element_nr)
         for field, name in fields:
