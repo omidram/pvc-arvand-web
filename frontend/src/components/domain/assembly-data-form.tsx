@@ -478,15 +478,17 @@ function RelationsModal({
       .filter(([key, on]) => on && key.startsWith(prefix))
       .map(([key]) => Number(key.slice(prefix.length)));
   const deleteIds = chosen("del:");
+  const closeIds = chosen("close:");
   const padIds = chosen("pad:");
-  const selectedCount = deleteIds.length + padIds.length;
+  const selectedCount = deleteIds.length + closeIds.length + padIds.length;
   const repair = useMutation({
     mutationFn: (body: { duplicate_ids: number[]; close_ids: number[]; pad_ids: number[]; delete_ids: number[] }) => elementsApi.integrityRepair(body),
     onSuccess: (data) => {
       const skipped = (data.applied.skipped || []).join(" ");
       setFixed(
-        t("elements.relationsDeleted", {
-          n: data.applied.records_deleted ?? data.applied.duplicates_removed,
+        t("elements.relationsFixed", {
+          dup: data.applied.records_deleted ?? data.applied.duplicates_removed,
+          closed: data.applied.installations_closed ?? 0,
           pad: data.applied.positions_padded,
         }) + (skipped ? ` ${skipped}` : "")
       );
@@ -604,7 +606,7 @@ function RelationsModal({
                 <button
                   type="button"
                   className="text-xs underline"
-                  onClick={() => setKeys(data.superseded_rows!.map((row) => `del:${row.id}`), !data.superseded_rows!.every((row) => picked[`del:${row.id}`]))}
+                  onClick={() => setKeys(data.superseded_rows!.map((row) => `close:${row.id}`), !data.superseded_rows!.every((row) => picked[`close:${row.id}`]))}
                 >
                   {t("elements.relationsToggleList")}
                 </button>
@@ -616,20 +618,15 @@ function RelationsModal({
                 <RecordCard
                   row={row}
                   onOpen={onOpen}
-                  checked={!!picked[`del:${row.id}`]}
-                  onCheck={canFix ? (on) => setPicked((prev) => ({ ...prev, [`del:${row.id}`]: on })) : undefined}
+                  checked={!!picked[`close:${row.id}`]}
+                  onCheck={canFix ? (on) => setPicked((prev) => ({ ...prev, [`close:${row.id}`]: on })) : undefined}
                 />
                 <div className="rel-because">
                   <span>{because(row.because)}</span>
                   <span>{formatDate(row.close_on)}</span>
                   <span>{t("elements.relationsReplacedBy")}</span>
                 </div>
-                <RecordCard
-                  row={row.replaced_by}
-                  onOpen={onOpen}
-                  checked={!!picked[`del:${row.replaced_by.id}`]}
-                  onCheck={canFix ? (on) => setPicked((prev) => ({ ...prev, [`del:${row.replaced_by.id}`]: on })) : undefined}
-                />
+                <RecordCard row={row.replaced_by} onOpen={onOpen} />
               </div>
             ))}
           </div>
@@ -665,7 +662,7 @@ function RelationsModal({
             <Button
               disabled={!data || !!fixed || repair.isPending || selectedCount === 0}
               onClick={() => {
-                const run = () => repair.mutate({ duplicate_ids: [], close_ids: [], pad_ids: padIds, delete_ids: deleteIds });
+                const run = () => repair.mutate({ duplicate_ids: [], close_ids: closeIds, pad_ids: padIds, delete_ids: deleteIds });
                 if (!deleteIds.length) {
                   run();
                   return;
@@ -675,7 +672,7 @@ function RelationsModal({
                 });
               }}
             >
-              {t("elements.relationsDelete")} ({selectedCount})
+              {t(closeIds.length && !deleteIds.length ? "elements.relationsFix" : "elements.relationsDelete")} ({selectedCount})
             </Button>
           ) : null}
         </div>

@@ -211,4 +211,11 @@ def repair_ready_shop(db: Session) -> dict:
             stay.assembly_date = ASSEMBLY_DAY
             changed = True
     changed = _activate(db, stay, opens, states) or changed or created > 0
-    return {"deleted": deleted, "created": created, "changed": changed}
+    from .assembly_integrity import close_all_superseded, drop_repeated_open_copies
+
+    dropped = drop_repeated_open_copies(db)
+    closed = close_all_superseded(db)
+    deleted += dropped
+    if dropped or closed:
+        changed = True
+    return {"deleted": deleted, "created": created, "changed": changed, "closed": closed}

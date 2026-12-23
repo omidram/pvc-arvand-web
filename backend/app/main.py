@@ -887,7 +887,7 @@ def _start_schedulers() -> None:
         from .ready_shop_repair import repair_ready_shop
 
         repaired = repair_ready_shop(db)
-        if renumbered or moved or repaired["deleted"] or repaired["created"] or repaired["changed"]:
+        if renumbered or moved or repaired["deleted"] or repaired["created"] or repaired["changed"] or repaired.get("closed"):
             db.commit()
             if repaired["deleted"] or repaired["created"] or repaired["changed"]:
                 logging.getLogger("uvicorn.error").info(

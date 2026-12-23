@@ -254,6 +254,107 @@ def close_all_superseded(db: Session) -> int:
     return closed
 
 
+def same_build(left: models.Element, right: models.Element) -> bool:
+    """The same anode, cathode and assembly day: one build stored twice, not a later life."""
+    anode = compact_nr(left.anode_nr)
+    cathode = compact_nr(left.cathode_nr)
+    if not anode and not cathode:
+        return False
+    if anode != compact_nr(right.anode_nr) or cathode != compact_nr(right.cathode_nr):
+        return False
+    left_day = _day(left.assembly_date)
+    right_day = _day(right.assembly_date)
+    if left_day and right_day and left_day != right_day:
+        return False
+    return True
+
+
+def close_same_life_copies(db: Session, el: models.Element, day: date) -> int:
+    """A dismantle closes every open copy of that same build, so a leftover row cannot hold the pieces."""
+    key = compact_nr(el.element_nr)
+    if not key or day is None:
+        return 0
+    closed = 0
+    rows = (
+        db.query(models.Element)
+        .filter(func.upper(func.replace(models.Element.element_nr, " ", "")) == key)
+        .all()
+    )
+    windows = None
+    for other in rows:
+        if other.id == el.id or not is_open(other) or bluestar_twin(el, other):
+            continue
+        if not same_build(el, other):
+            continue
+        if windows is None:
+            windows = load_shutdown_windows(db)
+        other.disassembly_date = day
+        if other.decommissioning_date is None:
+            other.decommissioning_date = _day(el.decommissioning_date) or day
+        other.dol_days = dol_for_element(other, windows)
+        closed += 1
+    return closed
+
+
+def released_by_copy(row: models.Element, closed: list[models.Element]) -> bool:
+    """An open copy does not hold its anode and cathode once that same build is already disassembled."""
+    if _day(row.disassembly_date) is not None:
+        return False
+    for other in closed:
+        if other.id == row.id or _day(other.disassembly_date) is None:
+            continue
+        if compact_nr(other.element_nr) != compact_nr(row.element_nr):
+            continue
+        if same_build(row, other):
+            return True
+    return False
+
+
+def drop_repeated_open_copies(db: Session) -> int:
+    """Keep one open row when the same build was stored twice under one element number.
+
+    The row that already has a group stays. L2 and M2 may both keep the same Blue Star number.
+    """
+    from .bluestar_pieces import detach_element
+    from .routers.workflow import reassign_open_flows
+
+    buckets: dict[str, list[models.Element]] = defaultdict(list)
+    for row in db.query(models.Element).all():
+        key = compact_nr(row.element_nr)
+        if key and is_open(row):
+            buckets[key].append(row)
+    removed = 0
+    for members in buckets.values():
+        if len(members) < 2:
+            continue
+        unused = list(members)
+        while unused:
+            seed = unused.pop(0)
+            cluster = [seed]
+            rest: list[models.Element] = []
+            for other in unused:
+                if same_build(seed, other) and not bluestar_twin(seed, other):
+                    cluster.append(other)
+                else:
+                    rest.append(other)
+            unused = rest
+            if len(cluster) < 2:
+                continue
+            names = {format_electrolyzer_name(row.electrolyzer) for row in cluster}
+            if names == {"L2", "M2"}:
+                continue
+            cluster.sort(key=lambda row: (0 if str(row.group_nr or "").strip() else 1, -_filled(row), row.id or 0))
+            stay = cluster[0]
+            for extra in cluster[1:]:
+                reassign_open_flows(db, extra, stay)
+                detach_element(db, extra.id)
+                db.delete(extra)
+                removed += 1
+    if removed:
+        db.flush()
+    return removed
+
+
 def find_same_installation(db: Session, probe: models.Element, exclude_id: int | None = None) -> models.Element | None:
     """Another cell still in service with the same installation as ``probe``.
 
@@ -418,10 +519,16 @@ def _apply_selected(db: Session, selection: dict, plan: dict | None = None) -> d
     wanted: list[int] = []
     for key in ("delete_ids", "duplicate_ids", "close_ids"):
         wanted.extend(int(element_id) for element_id in selection.get(key) or [])
-    delete_ids = [element_id for element_id in dict.fromkeys(wanted) if element_id in listed]
+    close_wanted = [int(element_id) for element_id in selection.get("close_ids") or []]
+    close_ids = [element_id for element_id in dict.fromkeys(close_wanted) if element_id in {int(item["id"]) for item in plan["superseded_rows"]}]
+    delete_ids = [
+        element_id
+        for element_id in dict.fromkeys(wanted)
+        if element_id in listed and element_id not in set(close_ids)
+    ]
     pad_on = {item["id"]: item["padded"] for item in plan["padding_rows"]}
     pad_ids = [element_id for element_id in selection.get("pad_ids") or [] if element_id in pad_on]
-    if not delete_ids and not pad_ids:
+    if not delete_ids and not pad_ids and not close_ids:
         return {"duplicates_removed": 0, "records_deleted": 0, "installations_closed": 0, "positions_padded": 0, "skipped": []}
 
     from sqlalchemy.exc import OperationalError
@@ -457,11 +564,22 @@ def _apply_selected(db: Session, selection: dict, plan: dict | None = None) -> d
         if row is not None and value and row.position != value:
             row.position = value
             padded += 1
+    closed = 0
+    close_on = {int(item["id"]): date.fromisoformat(item["close_on"]) for item in plan["superseded_rows"]}
+    windows = load_shutdown_windows(db) if close_ids else None
+    for element_id in close_ids:
+        row = db.get(models.Element, element_id)
+        end = close_on.get(element_id)
+        if row is None or end is None or not is_open(row):
+            continue
+        row.disassembly_date = end
+        row.dol_days = dol_for_element(row, windows)
+        closed += 1
     db.commit()
     return {
         "duplicates_removed": removed,
         "records_deleted": removed,
-        "installations_closed": 0,
+        "installations_closed": closed,
         "positions_padded": padded,
         "skipped": skipped[:8],
     }

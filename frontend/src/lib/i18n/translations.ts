@@ -526,7 +526,7 @@ const en = {
     relationsBluestarHint:
       "L2 and M2 each have their own list. A number open on both is not removed with the rest. Tick one side only if that installation should be deleted.",
     relationsUnclosed: "Replaced installations still open",
-    relationsUnclosedHint: "A newer installation took the same cell or the same part. Tick the record that should be deleted. L2/M2 twins are not in this list.",
+    relationsUnclosedHint: "A newer installation took the same cell or the same part. Tick the old record to write its disassembly date. The later installation stays. L2/M2 twins are not in this list.",
     relationsBecause_cell: "same cell",
     relationsBecause_anode: "same anode",
     relationsBecause_cathode: "same cathode",
@@ -3820,7 +3820,7 @@ const fa: DeepPartialStrings<typeof en> = {
     relationsBluestarHint:
       "L2 و M2 هر کدام لیست خودشان را دارند. شماره‌ای که روی هر دو باز است با بقیه حذف نمی‌شود. فقط اگر بخواهید یک طرف حذف شود همان را تیک بزنید.",
     relationsUnclosed: "نصب‌های جایگزین‌شدهٔ هنوز باز",
-    relationsUnclosedHint: "نصب جدیدتر همان سلول یا همان قطعه را گرفته است. رکوردی را که باید حذف شود تیک بزنید. دوقلوهای L2 و M2 در این فهرست نیستند.",
+    relationsUnclosedHint: "نصب جدیدتر همان سلول یا همان قطعه را گرفته است. رکورد قدیمی را تیک بزنید تا تاریخ دمونتاژ آن نوشته شود. نصب بعدی می‌ماند. دوقلوهای L2 و M2 در این فهرست نیستند.",
     relationsBecause_cell: "همان سلول",
     relationsBecause_anode: "همان آند",
     relationsBecause_cathode: "همان کاتد",

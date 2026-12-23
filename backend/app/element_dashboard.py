@@ -543,6 +543,12 @@ def advance_stage(
     if el.decommissioning_date is None:
         el.decommissioning_date = day
     el.disassembly_date = day
+    from .assembly_integrity import close_same_life_copies
+
+    close_same_life_copies(db, el, day)
+    from .routers.workflow import clear_pool_cache
+
+    clear_pool_cache()
     for row in db.query(models.ElementShopState).all():
         if compact_nr(row.element_nr) == key:
             db.delete(row)

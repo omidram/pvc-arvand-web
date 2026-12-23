@@ -4938,9 +4938,25 @@ def assemble_stamp(request_id: int, body: AssembleStampIn, db: Session = Depends
     from .elements import _next_element_nr, _sync_saved_element
 
     element_nr = (r.element_nr or "").strip() or _next_element_nr(db)
-    if r.element_id is None and _element_nr_taken(db, element_nr, exclude_assemble_id=r.id):
-        raise HTTPException(409, f"Element {element_nr} is already in Assembly Data")
+    from ..assembly_integrity import is_open
+
     el = db.get(models.Element, r.element_id) if r.element_id else None
+    if el is not None and not is_open(el):
+        el = None
+    if el is None or not str(el.group_nr or "").strip():
+        key = compact_nr(element_nr)
+        open_rows = [
+            row
+            for row in db.query(models.Element).filter(func.upper(func.replace(models.Element.element_nr, " ", "")) == key).all()
+            if key and is_open(row)
+        ]
+        grouped = [row for row in open_rows if str(row.group_nr or "").strip()]
+        if el is None:
+            el = (grouped or open_rows or [None])[0]
+        elif grouped:
+            el = grouped[0]
+    if el is None and _element_nr_taken(db, element_nr, exclude_assemble_id=r.id):
+        raise HTTPException(409, f"Element {element_nr} is already in Assembly Data")
     if el is None:
         el = models.Element(
             element_nr=element_nr,
@@ -5088,6 +5104,9 @@ def assemble_disassemble(request_id: int, body: AssembleStampIn, db: Session = D
         if el.decommissioning_date is None:
             el.decommissioning_date = day
         el.decommission_reason = f"{r.code}: {reason}"[:500]
+        from ..assembly_integrity import close_same_life_copies
+
+        close_same_life_copies(db, el, day)
         _sync_saved_element(db, el)
         _clear_shop(db, el.element_nr, user, f"{r.code} disassembled")
         from .work_orders import ensure_work_order_for_disassembly
@@ -5827,18 +5846,25 @@ def _assembly_pool(db: Session) -> dict:
     indexes = {"anode": anode_index, "cathode": cathode_index}
     busy: set[tuple[str, str]] = set()
     history: dict[tuple[str, str], list[date]] = {}
-    for el in db.query(
+    mounted = db.query(
+        models.Element.id,
+        models.Element.element_nr,
         models.Element.anode_nr,
         models.Element.cathode_nr,
         models.Element.assembly_date,
         models.Element.disassembly_date,
-    ).all():
+    ).all()
+    closed_lives = [el for el in mounted if el.disassembly_date is not None]
+    from ..assembly_integrity import released_by_copy
+
+    for el in mounted:
         assembled = _pool_day(el.assembly_date)
+        released = el.disassembly_date is None and released_by_copy(el, closed_lives)
         for kind, raw in (("anode", el.anode_nr), ("cathode", el.cathode_nr)):
             key = compact_nr(raw)
             if not key:
                 continue
-            if el.disassembly_date is None:
+            if el.disassembly_date is None and not released:
                 busy.add((kind, key))
             if assembled:
                 history.setdefault((kind, key), []).append(assembled)

@@ -207,6 +207,60 @@ def _sync_saved_element(db: Session, obj: models.Element) -> None:
     close_superseded_by(db, obj)
 
 
+def _open_row_for_import(db: Session, payload: dict, dismantle_date) -> models.Element | None:
+    """An open shop row of this number is the same build when the sheet has no other cell for it."""
+    if dismantle_date is not None:
+        return None
+    key = compact_nr(payload.get("element_nr"))
+    if not key:
+        return None
+    from ..assembly_integrity import is_open, same_build
+    from ..plant_topology import format_electrolyzer_name
+
+    incoming = models.Element(
+        element_nr=payload.get("element_nr"),
+        electrolyzer=payload.get("electrolyzer"),
+        anode_nr=payload.get("anode_nr"),
+        cathode_nr=payload.get("cathode_nr"),
+        assembly_date=payload.get("assembly_date"),
+    )
+    rows = (
+        db.query(models.Element)
+        .filter(func.upper(func.replace(models.Element.element_nr, " ", "")) == key)
+        .all()
+    )
+    open_rows = [row for row in rows if is_open(row)]
+    wanted_cell = format_electrolyzer_name(payload.get("electrolyzer"))
+    for row in open_rows:
+        row_cell = format_electrolyzer_name(row.electrolyzer)
+        if wanted_cell and row_cell and wanted_cell != row_cell:
+            if {wanted_cell, row_cell} == {"L2", "M2"}:
+                continue
+            continue
+        if not row_cell or not wanted_cell or row_cell == wanted_cell or same_build(row, incoming):
+            return row
+    return None
+
+
+def _open_number_blocks_import(db: Session, payload: dict) -> bool:
+    """Do not insert a second open row for a number that is already open on another cell."""
+    key = compact_nr(payload.get("element_nr"))
+    if not key:
+        return False
+    from ..assembly_integrity import bluestar_twin, is_open
+
+    probe = models.Element(element_nr=payload.get("element_nr"), electrolyzer=payload.get("electrolyzer"))
+    rows = (
+        db.query(models.Element)
+        .filter(func.upper(func.replace(models.Element.element_nr, " ", "")) == key)
+        .all()
+    )
+    for row in rows:
+        if is_open(row) and not bluestar_twin(probe, row):
+            return True
+    return False
+
+
 def _reject_same_installation(db: Session, obj: models.Element) -> None:
     other = find_same_installation(db, obj, exclude_id=obj.id)
     if other is not None:
@@ -386,7 +440,7 @@ def _installation_key(electrolyzer, position, assembly_date, anode_nr, cathode_n
         day = assembly_date.isoformat()
     else:
         day = str(assembly_date or "")[:10]
-    return (_part_key(electrolyzer), _position_key(position), day, _part_key(anode_nr), _part_key(cathode_nr))
+    return (_part_key(electrolyzer), _position_key(position), day, compact_nr(anode_nr), compact_nr(cathode_nr))
 
 
 def _write_electrode_coating(db: Session, model, field: str, nr, coating, index: dict[str, str] | None = None) -> None:
@@ -489,13 +543,22 @@ def _apply_assembly_import(db: Session, parsed: dict, mode: str, progress=None, 
         el = index.get(key)
         if el is None and mode == "disassembly" and assembly_date is None and payload["electrolyzer"] and payload["position"]:
             el = active.get((_part_key(payload["electrolyzer"]), _position_key(payload["position"])))
+        if el is None:
+            el = _open_row_for_import(db, payload, dismantle_date)
         if el is not None:
             for field, value in payload.items():
                 if mode == "disassembly" and field not in {"disassembly_date", "decommissioning_date", "decommission_reason", "remarks"}:
                     continue
+                if field in {"disassembly_date", "decommissioning_date"} and value is None and getattr(el, field) is not None:
+                    continue
+                if field == "decommission_reason" and not value and (el.decommission_reason or "").strip():
+                    continue
                 setattr(el, field, value)
             updated += 1
         elif mode == "disassembly" and dismantle_date is None:
+            skipped += 1
+            continue
+        elif dismantle_date is None and _open_number_blocks_import(db, payload):
             skipped += 1
             continue
         else:
@@ -530,6 +593,9 @@ def _apply_assembly_import(db: Session, parsed: dict, mode: str, progress=None, 
     db.flush()
     if mode != "disassembly":
         _sync_latest_electrode_coatings(db)
+    from ..assembly_integrity import drop_repeated_open_copies
+
+    drop_repeated_open_copies(db)
     closed_replaced = close_all_superseded(db) if mode != "disassembly" else 0
 
     dol_updated = 0
@@ -903,6 +969,7 @@ def update_element(item_id: int, payload: schemas.ElementBase, db: Session = Dep
     if not obj:
         raise HTTPException(status_code=404, detail="Not found")
     had_decommission, had_disassembly = obj.decommissioning_date is not None, obj.disassembly_date is not None
+    disassembly_before = obj.disassembly_date
     previous_nr, previous_el, previous_pos = obj.element_nr, obj.electrolyzer, obj.position
     data = payload.model_dump(exclude_unset=True)
     _apply_defined_group(db, data, obj)
@@ -919,6 +986,10 @@ def update_element(item_id: int, payload: schemas.ElementBase, db: Session = Dep
     _reject_same_installation(db, obj)
     _reject_occupied_cell(db, obj)
     _sync_saved_element(db, obj)
+    if obj.disassembly_date and not disassembly_before:
+        from ..assembly_integrity import close_same_life_copies
+
+        close_same_life_copies(db, obj, obj.disassembly_date)
     cell_on_element_saved(db, obj, user, had_decommission, had_disassembly)
     from ..bluestar_pieces import mirror_element_to_piece
 
@@ -948,6 +1019,9 @@ def delete_element(item_id: int, db: Session = Depends(get_db)):
     detach_element(db, obj.id)
     db.delete(obj)
     db.commit()
+    from .workflow import clear_pool_cache
+
+    clear_pool_cache()
     return None
 
 
@@ -999,7 +1073,11 @@ class IntegritySelection(BaseModel):
 def integrity_repair(body: IntegritySelection, _admin=Depends(require_admin), db: Session = Depends(get_db)):
     """Close or delete only the installations the user ticked. Nothing else is written."""
     plan = plan_repairs(db)
-    return {"found": summarize(plan), "applied": apply_repairs(db, plan, selection=body.model_dump())}
+    applied = apply_repairs(db, plan, selection=body.model_dump())
+    from .workflow import clear_pool_cache
+
+    clear_pool_cache()
+    return {"found": summarize(plan), "applied": applied}
 
 
 @router.get("/duplicates/{component_type}")
