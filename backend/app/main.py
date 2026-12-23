@@ -893,7 +893,14 @@ def _start_schedulers() -> None:
         repaired = repair_ready_shop(db)
         from .pair_repair import repair_unpaired_inspections
 
+        logging.getLogger("uvicorn.error").info("Checking unpaired inspection flows")
         paired = repair_unpaired_inspections(db)
+        logging.getLogger("uvicorn.error").info(
+            "Unpaired inspection check finished: deleted %s, created %s, closed %s",
+            paired["deleted"],
+            paired["created"],
+            paired["closed"],
+        )
         if (
             renumbered
             or moved

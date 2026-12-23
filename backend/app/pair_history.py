@@ -12,22 +12,52 @@ from . import models
 from .warehouse import _life_key, compact_nr
 
 
-def _lives(db: Session, kind: str, serial: str | None, rows: list[models.Element] | None = None) -> list[models.Element]:
+def index_lives(rows: list[models.Element]) -> dict[tuple[str, str], list[models.Element]]:
+    found: dict[tuple[str, str], list[models.Element]] = {}
+    for row in rows:
+        for kind, raw in (("anode", row.anode_nr), ("cathode", row.cathode_nr)):
+            key = compact_nr(raw)
+            if key:
+                found.setdefault((kind, key), []).append(row)
+    return found
+
+
+def _lives(
+    db: Session,
+    kind: str,
+    serial: str | None,
+    rows: list[models.Element] | None = None,
+    index: dict[tuple[str, str], list[models.Element]] | None = None,
+) -> list[models.Element]:
     key = compact_nr(serial)
     if not key or kind not in ("anode", "cathode"):
         return []
+    if index is not None:
+        return list(index.get((kind, key), []))
     field = "anode_nr" if kind == "anode" else "cathode_nr"
     source = rows if rows is not None else db.query(models.Element).all()
     return [row for row in source if compact_nr(getattr(row, field)) == key]
 
 
-def latest_life(db: Session, kind: str, serial: str | None, rows: list[models.Element] | None = None) -> models.Element | None:
-    found = _lives(db, kind, serial, rows)
+def latest_life(
+    db: Session,
+    kind: str,
+    serial: str | None,
+    rows: list[models.Element] | None = None,
+    index: dict[tuple[str, str], list[models.Element]] | None = None,
+) -> models.Element | None:
+    found = _lives(db, kind, serial, rows, index)
     return max(found, key=_life_key) if found else None
 
 
-def latest_dismantled(db: Session, kind: str, serial: str | None, rows: list[models.Element] | None = None) -> models.Element | None:
-    found = [row for row in _lives(db, kind, serial, rows) if row.disassembly_date is not None]
+def latest_dismantled(
+    db: Session,
+    kind: str,
+    serial: str | None,
+    rows: list[models.Element] | None = None,
+    index: dict[tuple[str, str], list[models.Element]] | None = None,
+) -> models.Element | None:
+    found = [row for row in _lives(db, kind, serial, rows, index) if row.disassembly_date is not None]
     return max(found, key=_life_key) if found else None
 
 
@@ -39,8 +69,14 @@ def partner_of(el: models.Element | None, kind: str) -> str | None:
     return text or None
 
 
-def mounted_now(db: Session, kind: str, serial: str | None, rows: list[models.Element] | None = None) -> bool:
-    life = latest_life(db, kind, serial, rows)
+def mounted_now(
+    db: Session,
+    kind: str,
+    serial: str | None,
+    rows: list[models.Element] | None = None,
+    index: dict[tuple[str, str], list[models.Element]] | None = None,
+) -> bool:
+    life = latest_life(db, kind, serial, rows, index)
     return life is not None and life.disassembly_date is None
 
 
@@ -49,6 +85,7 @@ def resolve_pair(
     anode: str | None,
     cathode: str | None,
     rows: list[models.Element] | None = None,
+    index: dict[tuple[str, str], list[models.Element]] | None = None,
 ) -> dict:
     """Fill the missing partner from the latest dismantled installation.
 
@@ -57,8 +94,8 @@ def resolve_pair(
     """
     anode = (anode or "").strip() or None
     cathode = (cathode or "").strip() or None
-    anode_life = latest_dismantled(db, "anode", anode, rows) if anode else None
-    cathode_life = latest_dismantled(db, "cathode", cathode, rows) if cathode else None
+    anode_life = latest_dismantled(db, "anode", anode, rows, index) if anode else None
+    cathode_life = latest_dismantled(db, "cathode", cathode, rows, index) if cathode else None
     anode_partner = partner_of(anode_life, "anode")
     cathode_partner = partner_of(cathode_life, "cathode")
     if anode and cathode:

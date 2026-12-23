@@ -3298,6 +3298,9 @@ def _can_request_inspection(db: Session, user: models.User) -> bool:
 
 def _report_index(db: Session) -> dict[tuple[str, str], list[tuple[date | None, int]]]:
     """(anode | cathode | element, compact nr) -> [(inspection day, report id)] of every Element Inspection."""
+    cached = db.info.get("pvc_report_index")
+    if cached is not None:
+        return cached
     R = models.InspectionReport
     out: dict[tuple[str, str], list[tuple[date | None, int]]] = {}
     for rid, day, a, c, ea, ec, el in db.query(R.id, R.inspection_date, R.anode_nr, R.cathode_nr, R.electrode_nr_anode, R.electrode_nr_cathode, R.element_nr):
@@ -3306,6 +3309,7 @@ def _report_index(db: Session) -> dict[tuple[str, str], list[tuple[date | None, 
             k = compact_nr(value)
             if k and (d, rid) not in out.setdefault((kind, k), []):
                 out[(kind, k)].append((d, rid))
+    db.info["pvc_report_index"] = out
     return out
 
 
@@ -3454,14 +3458,14 @@ def _finish_if_both(db: Session, r: WfInspectionRequest, actor: Any) -> bool:
     """The request stays open until both groups have judged anode and cathode."""
     if r.status in CLOSED:
         return False
-    if not r.report_id:
-        found = _insp_candidates(db, r)
-        if found:
-            r.report_id = found[0]["id"]
     kinds = _piece_kinds(r)
     dec = _decision_map(r)
     if not (_side_ready(dec, "inspection", kinds) and _side_ready(dec, "process", kinds)):
         return False
+    if not r.report_id:
+        found = _insp_candidates(db, r)
+        if found:
+            r.report_id = found[0]["id"]
     _insp_move(db, r, "completed", "both_confirmed", actor, None, {"report_id": r.report_id})
     return True
 
@@ -4290,6 +4294,7 @@ def inspection_on_element_dismantled(db: Session, element_nr: str, actor: Any) -
 def inspection_report_saved(db: Session, report: models.InspectionReport) -> None:
     """crud after_save hook: an Element Inspection saved for an element closes its open inspection request."""
     db.flush()
+    db.info.pop("pvc_report_index", None)
     anode = report.anode_nr or report.electrode_nr_anode
     cathode = report.cathode_nr or report.electrode_nr_cathode
     if not (compact_nr(report.element_nr) or compact_nr(anode) or compact_nr(cathode)):

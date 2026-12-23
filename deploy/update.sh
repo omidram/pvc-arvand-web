@@ -286,8 +286,8 @@ start_frontend() {
 }
 
 wait_http() {
-  local url="$1" i
-  for i in $(seq 1 40); do
+  local url="$1" tries="${2:-40}" i
+  for i in $(seq 1 "$tries"); do
     if curl -fsS -m 3 "$url" >/dev/null 2>&1; then
       return 0
     fi
@@ -313,7 +313,7 @@ db_login_ok() {
 
 check_all() {
   say "بررسی سلامت"
-  wait_http "http://127.0.0.1:${BACK_PORT}/health" || {
+  wait_http "http://127.0.0.1:${BACK_PORT}/health" 180 || {
     echo "بک‌اند بالا نیامد. آخر لاگ:" >&2
     tail -n 40 "$LOG_DIR/backend.log" >&2 || true
     exit 1
@@ -506,8 +506,8 @@ if ! load_bundled_tafkik; then
   echo "به‌روزرسانی تفکیک انجام نشد. برنامه بالا می‌آید." >&2
 fi
 start_backend
-wait_http "http://127.0.0.1:${BACK_PORT}/health" || {
-  echo "بک‌اند قبل از فرانت‌اند بالا نیامد. آخر لاگ:" >&2
+wait_http "http://127.0.0.1:${BACK_PORT}/health" 180 || {
+  echo "بک‌اند قبل از فرانت‌اند بالا نیامد. اگر لاگ هنوز روی شروع برنامه است، چند دقیقه صبر کنید و دوباره همین دستور را نزنید تا استارت تمام شود. آخر لاگ:" >&2
   tail -n 40 "$LOG_DIR/backend.log" >&2 || true
   exit 1
 }
