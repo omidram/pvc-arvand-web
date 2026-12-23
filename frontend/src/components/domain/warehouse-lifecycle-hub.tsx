@@ -122,10 +122,27 @@ export function WarehouseLifecycleHub({ page = "warehouse" }: { page?: "warehous
   const target = opened ?? (urlTarget && params.get("wf") !== closedUrlTarget ? urlTarget : null);
   const [timelineFor, setTimelineFor] = useState<TimelineTarget | null>(null);
   const warehousePage = page === "warehouse";
-  const dash = useQuery({ queryKey: ["wh", "dashboard"], queryFn: () => warehouseLifecycleApi.dashboard(), refetchInterval: LIVE_MS, enabled: warehousePage });
-  const companies = useQuery({ queryKey: ["wh", "companies"], queryFn: () => warehouseLifecycleApi.companies() });
-  const decommissions = useQuery({ queryKey: ["wh", "decommissions"], queryFn: () => warehouseLifecycleApi.decommissions(), refetchInterval: LIVE_MS, enabled: warehousePage });
-  const states = useQuery({ queryKey: ["wh", "states"], queryFn: () => warehouseLifecycleApi.elementStates(), refetchInterval: LIVE_MS, enabled: warehousePage });
+  const dash = useQuery({
+    queryKey: ["wh", "dashboard"],
+    queryFn: () => warehouseLifecycleApi.dashboard(),
+    refetchInterval: LIVE_MS,
+    enabled: warehousePage && section === "dashboard",
+  });
+  const needCompanies =
+    Boolean(target) || (warehousePage && (section === "companies" || section === "purchase" || section === "history" || section === "search"));
+  const companies = useQuery({ queryKey: ["wh", "companies"], queryFn: () => warehouseLifecycleApi.companies(), enabled: needCompanies });
+  const decommissions = useQuery({
+    queryKey: ["wh", "decommissions"],
+    queryFn: () => warehouseLifecycleApi.decommissions(),
+    refetchInterval: LIVE_MS,
+    enabled: warehousePage && section === "decommission",
+  });
+  const states = useQuery({
+    queryKey: ["wh", "states"],
+    queryFn: () => warehouseLifecycleApi.elementStates(),
+    refetchInterval: LIVE_MS,
+    enabled: warehousePage && section === "elements",
+  });
   const summary = useQuery({ queryKey: ["wf", "summary"], queryFn: workflowApi.summary, refetchInterval: CARTABLE_MS });
 
   const invalidate = () => refreshWarehouseData(qc);

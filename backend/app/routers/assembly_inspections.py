@@ -55,6 +55,7 @@ router = build_crud_router(
     default_order="assembly_date",
     prepare=prepare,
     after_save=_link_related,
+    list_defer=["sign_insp_image", "sign_maint_image", "sign_proc_image"],
 )
 
 

@@ -211,6 +211,10 @@ _HOT_INDEXES = (
     ("wf_assemble_requests", "ix_wf_asm_status", "(status)"),
     ("wf_coating_batches", "ix_wf_coating_status", "(status)"),
     ("wf_purchases", "ix_wf_purchase_status", "(status)"),
+    ("shutdowns", "ix_shutdowns_shutdown_time", "(shutdown_time)"),
+    ("inspection_reports", "ix_inspection_reports_date", "(inspection_date)"),
+    ("electrode_segregations", "ix_electrode_segregations_kind", "(electrode_kind)"),
+    ("wf_notifications", "ix_wf_notifications_user_read", "(user_id, read_at)"),
 )
 
 

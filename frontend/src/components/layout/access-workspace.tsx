@@ -157,6 +157,7 @@ export function AccessWorkspace<T extends object>({
   /** Default: datasheet shows every form field. Use "summary" only for a short column list. */
   sheetMode = "fields",
   preferView,
+  loadRecord,
 }: {
   caption: string;
   helpKey?: string;
@@ -216,6 +217,8 @@ export function AccessWorkspace<T extends object>({
   sheetMode?: "fields" | "summary";
   /** Open in this view unless the URL has ?view=. Inspection / QC forms use form. */
   preferView?: RecordView;
+  /** Load the full record when the list omitted heavy fields such as signature images. */
+  loadRecord?: (id: string | number) => Promise<T>;
 }) {
   const { t } = useI18n();
   const router = useRouter();
@@ -224,14 +227,18 @@ export function AccessWorkspace<T extends object>({
     [getId, idField]
   );
   const [extra, setExtra] = useState<T | null>(null);
+  const [full, setFull] = useState<T | null>(null);
   const lookupSeq = useRef(0);
   const skipUrlSync = useRef(false);
   const baseRows = records ?? [];
   const rows = useMemo(() => {
-    if (!extra) return baseRows;
+    const merged = full
+      ? baseRows.map((row) => (String(readId(row)) === String(readId(full)) ? full : row))
+      : baseRows;
+    if (!extra) return merged;
     const extraId = String(readId(extra));
-    return [extra, ...baseRows.filter((row) => String(readId(row)) !== extraId)];
-  }, [extra, baseRows, readId]);
+    return [extra, ...merged.filter((row) => String(readId(row)) !== extraId)];
+  }, [extra, full, baseRows, readId]);
   const paramName = recordParam ?? String(idField);
   const defaultView = useDefaultView();
   // A link that points at one record (…?nr=12) opens that record's form.
@@ -318,6 +325,23 @@ export function AccessWorkspace<T extends object>({
   const showSheetRelated = view === "datasheet" && Boolean(sheetRelated) && sheetPeek && Boolean(current) && !isNew;
 
   useEffect(() => {
+    if (!loadRecord || isNew || !current) {
+      setFull(null);
+      return;
+    }
+    const id = readId(current);
+    let cancelled = false;
+    void loadRecord(id).then((row) => {
+      if (!cancelled) setFull(row);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // Reload only when the open record changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentId, isNew, loadRecord]);
+
+  useEffect(() => {
     if (!showSheetRelated) return;
     sheetRelatedRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [showSheetRelated, currentId]);
@@ -355,9 +379,9 @@ export function AccessWorkspace<T extends object>({
     setSaveError("");
     if (keepNotice.current) keepNotice.current = false;
     else setSaveNotice("");
-    // Reset draft only when the record changes, not when field defs are rebuilt.
+    // Reset draft when the record changes, and again when the full row (signatures) arrives.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentId, isNew]);
+  }, [currentId, isNew, full]);
 
   useEffect(() => {
     if (!isNew) return;

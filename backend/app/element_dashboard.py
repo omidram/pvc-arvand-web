@@ -43,6 +43,18 @@ def clear_cache() -> None:
         clear_pool_cache()
     except Exception:  # noqa: BLE001 — workflow router is not loaded during early imports
         pass
+    try:
+        from .warehouse import clear_board_cache
+
+        clear_board_cache()
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        from .routers.field_options import clear_values_cache
+
+        clear_values_cache()
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _freeze(value: Any) -> Any:
@@ -559,6 +571,7 @@ def advance_stage(
 # ---------------------------------------------------------------- coating jobs
 
 
+@_memo
 def _coating_jobs(db: Session, kind: str) -> list[dict[str, Any]]:
     """Every send-to-coater job for this kind, from Recoating plus Warehouse dispatches (no double counting)."""
     rec_model, field = (models.AnodeRecoating, "anode_nr") if kind == "anode" else (models.CathodeRecoating, "cathode_nr")
@@ -594,6 +607,7 @@ def _coating_jobs(db: Session, kind: str) -> list[dict[str, Any]]:
 # ---------------------------------------------------------------- electrodes (anode / cathode)
 
 
+@_memo
 def _wh_states(db: Session, kind: str) -> dict[str, dict[str, Any]]:
     companies = {c.id: c.name for c in db.query(models.WhCompany).all()}
     dispatches = {d.id: d for d in db.query(models.WhCoatingDispatch).all()}
@@ -1385,7 +1399,7 @@ def tafkik_spare_lists(
             at_coater.add((kind, key))
 
     latest: dict[tuple[str, str], models.ElectrodeSegregation] = {}
-    for row in db.query(models.ElectrodeSegregation).all():
+    for row in rows_of(db, models.ElectrodeSegregation):
         kind = _tafkik_kind(row, anode_keys, cathode_keys)
         key = compact_nr(row.serial_nr)
         if not kind or not key:
@@ -1664,6 +1678,7 @@ def _activity_bucket(day: date, grain: str, calendar: str = "shamsi") -> str:
     return day.strftime("%Y-%m")
 
 
+@_memo
 def _dated_events(db: Session) -> list[dict[str, Any]]:
     fields = (
         ("assembly_date", "assembled"),
@@ -1672,14 +1687,7 @@ def _dated_events(db: Session) -> list[dict[str, Any]]:
         ("disassembly_date", "disassembled"),
     )
     events: list[dict[str, Any]] = []
-    for el in db.query(
-        models.Element.element_nr,
-        models.Element.assembly_date,
-        models.Element.commissioning_date,
-        models.Element.decommissioning_date,
-        models.Element.disassembly_date,
-        models.Element.decommission_reason,
-    ).all():
+    for el in rows_of(db, models.Element):
         reason = (el.decommission_reason or "").strip() or None
         nr = "" if el.element_nr is None else str(el.element_nr)
         for field, name in fields:
@@ -1691,6 +1699,7 @@ def _dated_events(db: Session) -> list[dict[str, Any]]:
     return events
 
 
+@_memo
 def activity_series(db: Session, grain: str, calendar: str = "shamsi") -> list[dict[str, Any]]:
     counts: dict[str, dict[str, Any]] = {}
     for event in _dated_events(db):
@@ -1987,11 +1996,11 @@ def in_service_breakdown(db: Session) -> dict[str, Any]:
     """Cells running now, counted per Group Definition and per coating company."""
     running = {str(item["element_nr"]): item for item in build_pipeline(db) if item["state"] == "in_service"}
     live: dict[str, models.Element] = {}
-    for el in db.query(models.Element).order_by(models.Element.id).all():
+    for el in sorted(rows_of(db, models.Element), key=lambda row: row.id or 0):
         nr = str(el.element_nr or "")
         if nr in running and el.commissioning_date and not el.disassembly_date and not el.decommissioning_date:
             live[nr] = el  # newest open installation wins
-    definitions = db.query(models.GroupDefinition).all()
+    definitions = rows_of(db, models.GroupDefinition)
     defs = {g.group_nr: g for g in definitions}
     groups: dict[str, dict[str, Any]] = {}
     companies: dict[str, dict[str, int]] = {}
@@ -2043,11 +2052,11 @@ def in_service_cells(db: Session, group: str | None = None, company: str | None 
     """The running cells behind one row of the breakdown (a group, or a coating company on one side)."""
     running = {str(item["element_nr"]): item for item in build_pipeline(db) if item["state"] == "in_service"}
     live: dict[str, models.Element] = {}
-    for el in db.query(models.Element).order_by(models.Element.id).all():
+    for el in sorted(rows_of(db, models.Element), key=lambda row: row.id or 0):
         nr = str(el.element_nr or "")
         if nr in running and el.commissioning_date and not el.disassembly_date and not el.decommissioning_date:
             live[nr] = el
-    definitions = db.query(models.GroupDefinition).all()
+    definitions = rows_of(db, models.GroupDefinition)
     out: list[dict[str, Any]] = []
     for nr, item in running.items():
         el = live.get(nr)

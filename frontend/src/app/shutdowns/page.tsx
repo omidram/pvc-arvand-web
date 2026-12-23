@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { Suspense, useMemo, useRef, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -434,6 +434,14 @@ function ShutdownListForm({
   const sheet = useSheetFilters(sheetCols, shown);
   const mainSort = useSort(sheet.shown, SHUTDOWN_SORT);
   const listed = mainSort.sorted;
+  const pageSize = 250;
+  const [page, setPage] = useState(0);
+  const pageCount = Math.max(1, Math.ceil(listed.length / pageSize));
+  const safePage = Math.min(page, pageCount - 1);
+  const pageRows = listed.length > pageSize ? listed.slice(safePage * pageSize, safePage * pageSize + pageSize) : listed;
+  useEffect(() => {
+    setPage(0);
+  }, [query, from, to, listed.length]);
   const totalMins = listed.reduce((sum, r) => sum + (durationMinutes(r) ?? 0), 0);
   const totalHm = `${Math.floor(totalMins / 60)}:${String(totalMins % 60).padStart(2, "0")}`;
 
@@ -896,7 +904,7 @@ function ShutdownListForm({
                 </td>
               </tr>
             ) : null}
-            {listed.map((row) => {
+            {pageRows.map((row) => {
               const open = editing === row.nr;
               const src = (open ? { ...row, ...editDraft } : row) as Shutdown;
               return (
@@ -1107,6 +1115,22 @@ function ShutdownListForm({
           </tbody>
         </table>
       </div>
+      {listed.length > pageSize ? (
+        <div className="datasheet-pager">
+          <button type="button" className="access-nav-btn" disabled={safePage <= 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>
+            {t("access.sheetPrev")}
+          </button>
+          <span className="text-[11px]">{t("access.sheetPage", { page: safePage + 1, pages: pageCount })}</span>
+          <button
+            type="button"
+            className="access-nav-btn"
+            disabled={safePage >= pageCount - 1}
+            onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
+          >
+            {t("access.sheetNext")}
+          </button>
+        </div>
+      ) : null}
       {listQuery.isError ? <div className="mt-2 text-[12px] text-red-800">{(listQuery.error as Error).message}</div> : null}
       {saveError && formMode == null ? <div className="mt-2 text-[12px] font-bold text-red-800">{saveError}</div> : null}
       {formMode != null ? (

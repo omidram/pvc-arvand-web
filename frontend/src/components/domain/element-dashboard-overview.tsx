@@ -79,13 +79,17 @@ export function ElementOverviewTab({ onOpen }: { onOpen: (target: OpenTarget) =>
   const { t } = useI18n();
   const qc = useQueryClient();
   const query = useQuery({ queryKey: ["element-dashboard", "overview"], queryFn: () => elementDashboardApi.overview(false), refetchInterval: 60_000 });
-  const integrity = useQuery({ queryKey: ["element-dashboard", "integrity"], queryFn: elementDashboardApi.integrity, staleTime: 60_000 });
+  const integrity = useQuery({
+    queryKey: ["element-dashboard", "integrity"],
+    queryFn: elementDashboardApi.integrity,
+    staleTime: 60_000,
+    enabled: Boolean(query.data),
+  });
   const data = query.data;
 
   if (query.isLoading) {
     return (
       <div className="mon-page">
-        <InServiceBreakdown />
         <Loading label={t("elDash.loading")} />
       </div>
     );

@@ -135,6 +135,7 @@ function InspectionsWorkspace() {
       )}
       related={(row) => <InspectionRelations row={row} />}
       preferView="form"
+      loadRecord={(id) => inspectionsApi.get(id)}
       startNew={startNew}
       newDefaults={fresh}
       newDefaultsKey={startNew ? JSON.stringify(prefill) : "inspection-new"}

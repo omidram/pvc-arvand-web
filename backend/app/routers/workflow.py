@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import json
+import threading
 import time
 import uuid
 import zipfile
@@ -509,7 +510,7 @@ def _prime_reasons(db: Session, records: list) -> None:
     still = [nr for nr in missing if nr not in by_nr and compact_nr(nr) not in by_nr]
     if still:
         wanted = {compact_nr(nr) for nr in still if compact_nr(nr)}
-        for el in db.query(models.Element).all():
+        for el in rows_of(db, models.Element):
             if compact_nr(el.element_nr) in wanted:
                 _remember_life(by_id, by_nr, el)
     db.info["pvc_reasons"] = {"id": by_id, "nr": by_nr}
@@ -735,11 +736,17 @@ def put_settings(body: SlaIn, db: Session = Depends(get_db), user: models.User =
 
 _RESUME_AT = 0.0
 _POOL_CACHE: tuple[float, dict] | None = None
+_CARTABLE_CACHE: dict[int, tuple[float, list]] = {}
+_CARTABLE_WAIT: dict[int, threading.Event] = {}
+_CARTABLE_LOCK = threading.Lock()
+_CARTABLE_TTL = 8.0
 
 
 def clear_pool_cache() -> None:
     global _POOL_CACHE
     _POOL_CACHE = None
+    with _CARTABLE_LOCK:
+        _CARTABLE_CACHE.clear()
 
 
 def _resume_parked_cell_requests(db: Session) -> None:
@@ -782,7 +789,7 @@ def _resume_parked_cell_requests(db: Session) -> None:
                 _keep_latest(el)
     missing = wanted - set(latest)
     if missing:
-        for el in db.query(models.Element).all():
+        for el in rows_of(db, models.Element):
             if compact_nr(el.element_nr) in missing:
                 _keep_latest(el)
     manual = {
@@ -823,6 +830,38 @@ def _cartable(db: Session, user: models.User) -> list[dict]:
     After an action the status belongs to the next group, so the row leaves.
     Administrators still receive every open flow.
     """
+    uid = int(user.id)
+    while True:
+        with _CARTABLE_LOCK:
+            hit = _CARTABLE_CACHE.get(uid)
+            now = time.monotonic()
+            if hit is not None and now - hit[0] < _CARTABLE_TTL:
+                return hit[1]
+            waiter = _CARTABLE_WAIT.get(uid)
+            if waiter is None:
+                waiter = threading.Event()
+                _CARTABLE_WAIT[uid] = waiter
+                leader = True
+            else:
+                leader = False
+        if not leader:
+            waiter.wait(60)
+            continue
+        try:
+            rows = _cartable_build(db, user)
+        except BaseException:
+            with _CARTABLE_LOCK:
+                _CARTABLE_WAIT.pop(uid, None)
+            waiter.set()
+            raise
+        with _CARTABLE_LOCK:
+            _CARTABLE_CACHE[uid] = (time.monotonic(), rows)
+            _CARTABLE_WAIT.pop(uid, None)
+        waiter.set()
+        return rows
+
+
+def _cartable_build(db: Session, user: models.User) -> list[dict]:
     _resume_parked_cell_requests(db)
     groups = _groups(db, user, "edit")
     if not groups:
@@ -1041,6 +1080,8 @@ def cartable_desk(db: Session = Depends(get_db), user: models.User = Depends(get
             "unplaced_preview": (pool.get("unplaced") or [])[:4],
         }
 
+    waiting_insp = inspection_waiting_count(db)
+    send_limit = inspection_send_limit(db)
     if {"c90", "cellshop"} & set(desk_groups):
         shop_counts = {
             "await_shop": sum(1 for r in waiting if r.get("flow") == "cell" and r.get("status") == "await_shop"),
@@ -1060,8 +1101,8 @@ def cartable_desk(db: Session = Depends(get_db), user: models.User = Depends(get
                 "pool": pool_snap,
                 "recent_assemblies": _recent_by_date(db, "assembly_date"),
                 "recent_disassemblies": _recent_by_date(db, "disassembly_date"),
-                "inspection_waiting": inspection_waiting_count(db),
-                "inspection_send_limit": inspection_send_limit(db),
+                "inspection_waiting": waiting_insp,
+                "inspection_send_limit": send_limit,
                 **shop_counts,
             }
         if "cellshop" in desk_groups:
@@ -1073,8 +1114,8 @@ def cartable_desk(db: Session = Depends(get_db), user: models.User = Depends(get
             }
     if "inspection" in desk_groups:
         snapshots["inspection"] = {
-            "inspection_waiting": inspection_waiting_count(db),
-            "inspection_send_limit": inspection_send_limit(db),
+            "inspection_waiting": waiting_insp,
+            "inspection_send_limit": send_limit,
             "await_inspection": sum(
                 1 for r in waiting if r.get("flow") == "inspection" and r.get("status") == "await_inspection"
             ),
@@ -1122,8 +1163,8 @@ def cartable_desk(db: Session = Depends(get_db), user: models.User = Depends(get
         "waiting": waiting,
         "by_group": by_group,
         "snapshots": snapshots,
-        "inspection_send_limit": inspection_send_limit(db),
-        "inspection_waiting": inspection_waiting_count(db),
+        "inspection_send_limit": send_limit,
+        "inspection_waiting": waiting_insp,
     }
 
 

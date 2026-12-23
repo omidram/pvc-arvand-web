@@ -7,6 +7,8 @@ save in any of those forms shows up here on the next read.
 from __future__ import annotations
 
 import re
+import threading
+import time
 from collections import defaultdict
 from datetime import date, datetime
 from io import BytesIO
@@ -53,10 +55,21 @@ def load_shutdown_windows(db: Session) -> list[tuple]:
     """Shutdown rows for this request. Reused so days-on-line does not read the table again."""
     hit = db.info.get("pvc_shutdowns")
     if hit is None:
-        rows = db.query(models.Shutdown).all()
+        rows = rows_of(db, models.Shutdown)
         hit = ShutdownWindows((row.plant_part, row.shutdown_time, row.startup_time) for row in rows if row.shutdown_time)
         db.info["pvc_shutdowns"] = hit
     return hit
+
+
+BOARD_CACHE_SECONDS = 45
+_BOARD_CACHE: dict[str, tuple[float, dict]] = {}
+_BOARD_LOCK = threading.Lock()
+_BOARD_WAIT: dict[str, threading.Event] = {}
+
+
+def clear_board_cache() -> None:
+    with _BOARD_LOCK:
+        _BOARD_CACHE.clear()
 
 
 def rows_of(db: Session, model) -> list:
@@ -356,7 +369,8 @@ def open_coating_requests(db: Session, kind: str) -> dict[str, dict]:
     }
 
 
-def build_board(db: Session, kind: str, bucket: str | None = None, q: str | None = None, limit: int = 2500) -> dict:
+def _full_board(db: Session, kind: str) -> dict:
+    """Classify every serial of one kind. Bucket, search and limit are applied after this."""
     spec = _KIND[kind]
     field = spec["field"]
     wf_open = open_coating_requests(db, kind)
@@ -438,6 +452,49 @@ def build_board(db: Session, kind: str, bucket: str | None = None, q: str | None
             }
         )
 
+    order = {"out_repair": 0, "pending": 1, "not_ok": 2, "ok": 3, "on_rack": 4}
+    items.sort(key=lambda item: (order.get(item["bucket"], 9), item["serial"]))
+    return {
+        "kind": kind,
+        "counts": {**counts, "total": sum(counts.values())},
+        "items": items,
+    }
+
+
+def _cached_full_board(db: Session, kind: str) -> dict:
+    while True:
+        with _BOARD_LOCK:
+            hit = _BOARD_CACHE.get(kind)
+            now = time.monotonic()
+            if hit is not None and now - hit[0] < BOARD_CACHE_SECONDS:
+                return hit[1]
+            waiter = _BOARD_WAIT.get(kind)
+            if waiter is None:
+                waiter = threading.Event()
+                _BOARD_WAIT[kind] = waiter
+                leader = True
+            else:
+                leader = False
+        if not leader:
+            waiter.wait(180)
+            continue
+        try:
+            value = _full_board(db, kind)
+        except BaseException:
+            with _BOARD_LOCK:
+                _BOARD_WAIT.pop(kind, None)
+            waiter.set()
+            raise
+        with _BOARD_LOCK:
+            _BOARD_CACHE[kind] = (time.monotonic(), value)
+            _BOARD_WAIT.pop(kind, None)
+        waiter.set()
+        return value
+
+
+def build_board(db: Session, kind: str, bucket: str | None = None, q: str | None = None, limit: int = 2500) -> dict:
+    full = _cached_full_board(db, kind)
+    items = list(full["items"])
     if bucket == "warehouse":
         items = [item for item in items if item["bucket"] != "on_rack"]
     elif bucket and bucket != "all":
@@ -456,12 +513,10 @@ def build_board(db: Session, kind: str, bucket: str | None = None, q: str | None
             or needle in (item["coating"] or "").lower()
             or needle in (item["wf_code"] or "").lower()
         ]
-    order = {"out_repair": 0, "pending": 1, "not_ok": 2, "ok": 3, "on_rack": 4}
-    items.sort(key=lambda item: (order.get(item["bucket"], 9), item["serial"]))
     truncated = len(items) > limit
     return {
         "kind": kind,
-        "counts": {**counts, "total": sum(counts.values())},
+        "counts": full["counts"],
         "items": items[:limit],
         "truncated": truncated,
     }

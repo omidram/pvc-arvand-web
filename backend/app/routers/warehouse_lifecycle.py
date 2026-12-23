@@ -191,12 +191,14 @@ def list_element_states(
     if q:
         needle = q.strip().lower()
         rows = [r for r in rows if needle in r.serial.lower()]
+    company_ids = {r.company_id for r in rows if r.company_id}
+    companies = {
+        c.id: c.name
+        for c in db.query(models.WhCompany).filter(models.WhCompany.id.in_(company_ids)).all()
+    } if company_ids else {}
     out = []
     for r in rows:
-        co_name = None
-        if r.company_id:
-            co = db.get(models.WhCompany, r.company_id)
-            co_name = co.name if co else None
+        co_name = companies.get(r.company_id) if r.company_id else None
         out.append(
             {
                 "element_kind": r.element_kind,

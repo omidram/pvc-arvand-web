@@ -21,6 +21,7 @@ export function useCrudResource<TRead, TWrite = Partial<TRead>>(
   const listQuery = useQuery({
     queryKey: [queryKey, listParams],
     queryFn: () => api.list(listParams),
+    staleTime: 15_000,
   });
 
   function invalidate() {

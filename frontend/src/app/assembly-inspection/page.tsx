@@ -118,6 +118,7 @@ export default function AssemblyInspectionPage() {
       onDelete={(id) => removeMutation.mutate(id)}
       confirmDelete={(row) => t("assemblyInspection.confirmDelete", { nr: row.element_nr || row.id })}
       preferView="form"
+      loadRecord={(id) => assemblyInspectionsApi.get(id)}
       exportPrefix="/assembly-inspections"
       filenameBase="assembly-inspections"
       newDefaults={() => {

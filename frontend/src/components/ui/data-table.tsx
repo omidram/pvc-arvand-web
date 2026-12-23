@@ -67,6 +67,8 @@ export function DataTable<T extends object>({
   const { t } = useI18n();
   useCalendar();
   const source = data ?? [];
+  const pageSize = 250;
+  const [page, setPage] = useState(0);
   const sheet = useSheetFilters(columns, source);
   const textFilters = filters ?? sheet.filters;
   const pickFilters = valueFilters ?? sheet.valueFilters;
@@ -85,6 +87,19 @@ export function DataTable<T extends object>({
     if (onSort) return filtered;
     return sortSheetRows(filtered, columns, activeSortKey, activeSortDir);
   }, [source, columns, textFilters, pickFilters, onSort, activeSortKey, activeSortDir]);
+  const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
+  const safePage = Math.min(page, pageCount - 1);
+  const pageRows = rows.length > pageSize ? rows.slice(safePage * pageSize, safePage * pageSize + pageSize) : rows;
+
+  useEffect(() => {
+    setPage(0);
+  }, [source, textFilters, pickFilters, activeSortKey, activeSortDir]);
+
+  useEffect(() => {
+    if (selectedKey == null) return;
+    const idx = rows.findIndex((row) => String((row as Record<string, unknown>)[keyField as string]) === String(selectedKey));
+    if (idx >= 0) setPage(Math.floor(idx / pageSize));
+  }, [rows, selectedKey, keyField]);
 
   useEffect(() => {
     const row = headRef.current;
@@ -172,7 +187,7 @@ export function DataTable<T extends object>({
               </td>
             </tr>
           ) : (
-            rows.map((row, idx) => {
+            pageRows.map((row, idx) => {
               const raw = row as Record<string, unknown>;
               const selected = selectedKey != null && String(raw[keyField as string]) === String(selectedKey);
               return (
@@ -220,6 +235,22 @@ export function DataTable<T extends object>({
         </tbody>
       </table>
     </div>
+    {rows.length > pageSize ? (
+      <div className="datasheet-pager">
+        <button type="button" className="access-nav-btn" disabled={safePage <= 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>
+          {t("access.sheetPrev")}
+        </button>
+        <span className="text-[11px]">{t("access.sheetPage", { page: safePage + 1, pages: pageCount })}</span>
+        <button
+          type="button"
+          className="access-nav-btn"
+          disabled={safePage >= pageCount - 1}
+          onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
+        >
+          {t("access.sheetNext")}
+        </button>
+      </div>
+    ) : null}
     <p className="dt-count px-1 py-1 text-xs text-[var(--win-muted)]">
       {t("common.tableCount", { shown: rows.length, total: source.length })}
     </p>
