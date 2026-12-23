@@ -597,15 +597,6 @@ function CellActions({ d, t }: { d: CellRequestDetail; t: T }) {
         <section className="wf-actions">
           <h4>{t("wf.yourStep")}</h4>
           {acts.includes("edit") ? <RequestEditForm d={d} t={t} /> : null}
-          {shopStep ? (
-            <div className="cr-shop-note">
-              <label>
-                {t("cellReq.shopNote")}
-                <textarea value={shopNote} rows={4} maxLength={4000} placeholder={t("cellReq.shopNoteHint")} onChange={(event) => setShopNote(event.target.value)} />
-              </label>
-              <button type="button" className="wf-btn" disabled={run.isPending || shopNote.trim() === (d.shop_note || "").trim()} onClick={saveShop}>{t("cellReq.shopNoteSave")}</button>
-            </div>
-          ) : null}
           {acts.includes("shutdown") || acts.includes("receive") ? (
             <div className="wh-form-inline wf-inline-plain">
               <label>
@@ -704,6 +695,15 @@ function CellActions({ d, t }: { d: CellRequestDetail; t: T }) {
                   <ArrowRightLeft size={14} /> {t("cellReq.returnBtn")}
                 </button>
               </div>
+            </div>
+          ) : null}
+          {shopStep ? (
+            <div className="cr-shop-note">
+              <label>
+                {t("cellReq.shopNote")}
+                <textarea value={shopNote} rows={4} maxLength={4000} placeholder={t("cellReq.shopNoteHint")} onChange={(event) => setShopNote(event.target.value)} />
+              </label>
+              <button type="button" className="wf-btn" disabled={run.isPending || shopNote.trim() === (d.shop_note || "").trim()} onClick={saveShop}>{t("cellReq.shopNoteSave")}</button>
             </div>
           ) : null}
           {acts.includes("review") ? (
