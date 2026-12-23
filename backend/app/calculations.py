@@ -308,6 +308,7 @@ class ShutdownWindows(list):
     """One shutdown list for this request, indexed once so every cell does not rescan it."""
 
     shutdown_index: tuple | None = None
+    matched: dict | None = None  # electrolyzer -> its shutdown pairs
 
 
 def _window_parts(item) -> tuple:
@@ -363,6 +364,13 @@ def shutdowns_affecting(windows, electrolyzer: str | None) -> list[tuple]:
 
     if not windows:
         return []
+    shared = isinstance(windows, ShutdownWindows)
+    if shared:
+        if windows.matched is None:
+            windows.matched = {}
+        hit = windows.matched.get(electrolyzer)
+        if hit is not None:
+            return hit
     index = getattr(windows, "shutdown_index", None)
     if index is None:
         index = _index_shutdowns(windows)
@@ -376,6 +384,8 @@ def shutdowns_affecting(windows, electrolyzer: str | None) -> list[tuple]:
         matched.extend(by_el.get(elo, ()))
     if train:
         matched.extend(by_train.get(train, ()))
+    if shared:
+        windows.matched[electrolyzer] = matched
     return matched
 
 

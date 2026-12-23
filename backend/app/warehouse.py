@@ -7,12 +7,12 @@ save in any of those forms shows up here on the next read.
 from __future__ import annotations
 
 import re
-from collections import defaultdict
+from collections import defaultdict, namedtuple
 from datetime import date, datetime
 from io import BytesIO
 
 from openpyxl import load_workbook
-from sqlalchemy import func
+from sqlalchemy import event, func, inspect, or_
 from sqlalchemy.orm import Session
 
 from . import models
@@ -59,13 +59,48 @@ def load_shutdown_windows(db: Session) -> list[tuple]:
     return hit
 
 
+_RECORD_TYPES: dict[type, type] = {}
+
+
+def _record_type(model) -> type:
+    """A plain read-only row with the model's columns, compared by identity like an ORM object."""
+    kind = _RECORD_TYPES.get(model)
+    if kind is None:
+        base = namedtuple(f"{model.__name__}Row", [attr.key for attr in inspect(model).column_attrs])
+        methods = {"__slots__": (), "__eq__": object.__eq__, "__ne__": object.__ne__, "__hash__": object.__hash__}
+        kind = _RECORD_TYPES[model] = type(base.__name__, (base,), methods)
+    return kind
+
+
 def rows_of(db: Session, model) -> list:
-    """Full table for this request. Overview used to read Element several times in one page."""
+    """Full table for this request, for reading only.
+
+    Plain rows instead of ORM objects: building tens of thousands of objects took a third of the dashboard.
+    To change a row, query it through the session.
+    """
     box = db.info.setdefault("pvc_rows", {})
     name = model.__tablename__
-    if name not in box:
-        box[name] = db.query(model).all()
+    if name not in box or db.new or db.dirty or db.deleted:
+        kind = _record_type(model)
+        query = db.query(*[getattr(model, field) for field in kind._fields])
+        # The ORM skips a row without a primary key; keep the same list.
+        query = query.filter(or_(*[column.isnot(None) for column in inspect(model).primary_key]))
+        box[name] = [kind._make(row) for row in query.all()]
     return box[name]
+
+
+@event.listens_for(Session, "after_flush")
+@event.listens_for(Session, "after_commit")
+@event.listens_for(Session, "after_rollback")
+def _forget_rows(session, *_args) -> None:
+    """Saved changes must show up in the next read of the same session."""
+    session.info.pop("pvc_rows", None)
+
+
+@event.listens_for(Session, "do_orm_execute")
+def _forget_rows_on_bulk(state) -> None:
+    if state.is_insert or state.is_update or state.is_delete:
+        state.session.info.pop("pvc_rows", None)
 
 
 def dol_for_element(el, windows=None) -> int | None:

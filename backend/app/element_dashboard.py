@@ -656,7 +656,9 @@ def electrode_rows(db: Session, kind: str, settings: dict[str, Any] | None = Non
         latest_el = max(lives, key=_life_key) if lives else None
         part_sd = shutdowns_affecting(windows, latest_el.electrolyzer if latest_el else None)
         total_dol = merged_dol(lives, shutdowns=part_sd)
-        coating_dol = merged_dol(lives, since=last_return, shutdowns=part_sd) if total_dol is not None else None
+        coating_dol = total_dol  # never recoated: the coating is as old as the part
+        if total_dol is not None and last_return is not None:
+            coating_dol = merged_dol(lives, since=last_return, shutdowns=part_sd)
         if coating_dol is None and total_dol is not None:
             coating_dol = 0
         runs = item["runs"]
@@ -1872,7 +1874,12 @@ def overview(db: Session) -> dict[str, Any]:
     # cells with an open voltage alert (worst severity per cell), not the number of raw events
     worst: dict[tuple[str, str], str] = {}
     rank = {"danger": 2, "warning": 1}
-    for ev in db.query(models.AlertEvent).filter(models.AlertEvent.status == "open", models.AlertEvent.category == "voltage").all():
+    # Three columns only: there are tens of thousands of open events.
+    for ev in (
+        db.query(models.AlertEvent.electrolyzer, models.AlertEvent.position, models.AlertEvent.severity)
+        .filter(models.AlertEvent.status == "open", models.AlertEvent.category == "voltage")
+        .all()
+    ):
         cell = (ev.electrolyzer or "", ev.position or "")
         if rank.get(ev.severity, 0) >= rank.get(worst.get(cell, ""), 0):
             worst[cell] = ev.severity

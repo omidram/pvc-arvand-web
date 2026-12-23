@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from . import models
 from .plant_topology import all_electrolyzers, format_electrolyzer_name, is_valid_electrolyzer_name
 from .relations_sync import MASTERS, PLACEHOLDERS, is_junk_serial
-from .warehouse import _life_key, compact_nr, ensure_indexed
+from .warehouse import _life_key, compact_nr, ensure_indexed, rows_of
 
 Normalizer = Callable[[Any], str]
 ParentLoader = Callable[[Session], dict[str, str]]
@@ -308,8 +308,12 @@ def _skip(raw: Any, rel: Rel) -> bool:
     return text.upper() in PLACEHOLDERS
 
 
-def audit_relation(db: Session, rel: Rel, sample: int = 12) -> dict[str, Any]:
-    parents = rel.parent(db)
+def audit_relation(db: Session, rel: Rel, sample: int = 12, loaded: dict | None = None) -> dict[str, Any]:
+    # Many links share one parent list; read each list once per audit.
+    loaded = {} if loaded is None else loaded
+    if rel.parent not in loaded:
+        loaded[rel.parent] = rel.parent(db)
+    parents = loaded[rel.parent]
     ok_rows = 0
     spelling: list[dict] = []
     orphans: list[dict] = []
@@ -382,7 +386,7 @@ def _check(name: str, label: str, examples: list[str], status_if_bad: str, fixab
 def _consistency(db: Session) -> list[dict[str, Any]]:
     """Cross-table facts that should agree (reported, not rewritten)."""
     checks: list[dict[str, Any]] = []
-    elements = db.query(models.Element).all()
+    elements = rows_of(db, models.Element)
 
     # 0. The same number twice in a master list (differing only by case / spaces).
     for label, model, column in (
@@ -416,7 +420,7 @@ def _consistency(db: Session) -> list[dict[str, Any]]:
         ("cathode", models.Cathode, "cathode_nr", "coating", "cathode_coating", "Cathode coating"),
     )
     for kind, model, key_field, master_field, el_field, nice in spec:
-        masters = {compact_nr(getattr(m, key_field)): m for m in db.query(model).all()}
+        masters = {compact_nr(getattr(m, key_field)): m for m in rows_of(db, model)}
         diff: list[str] = []
         blank: list[str] = []
         newest: dict[str, models.Element] = {}  # only the current installation of each part is compared
@@ -439,7 +443,7 @@ def _consistency(db: Session) -> list[dict[str, Any]]:
 
     # 3. Decommissioned in the master but still mounted.
     for kind, model, key_field in (("anode", models.Anode, "anode_nr"), ("cathode", models.Cathode, "cathode_nr"), ("membrane", models.Membrane, "membrane_nr")):
-        dead = {compact_nr(getattr(m, key_field)) for m in db.query(model).filter(model.decommission_date.isnot(None)).all()}
+        dead = {compact_nr(value) for (value,) in db.query(getattr(model, key_field)).filter(model.decommission_date.isnot(None)).all()}
         mounted = [
             f"{getattr(el, key_field)} (element {el.element_nr})"
             for el in elements
@@ -474,7 +478,8 @@ def is_placeholder_text(value: Any) -> bool:
 
 
 def run_audit(db: Session) -> dict[str, Any]:
-    relations = [audit_relation(db, rel) for rel in RELATIONS]
+    loaded: dict = {}
+    relations = [audit_relation(db, rel, loaded=loaded) for rel in RELATIONS]
     id_links = audit_id_links(db)
     consistency = _consistency(db)
     problems = [r for r in relations if r["status"] != "ok"]
