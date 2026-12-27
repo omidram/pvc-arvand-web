@@ -3505,6 +3505,7 @@ def _attach_report(db: Session, r: WfInspectionRequest, report_id: int, actor: A
     r.report_id = report_id
     report = db.get(models.InspectionReport, report_id)
     _copy_request_deposits(db, r, report)
+    _refresh_inspection_from_report(r, report)
     r.updated_at = _now()
     _event(db, "inspection", r, "report_filled", actor, r.status, note, {"report_id": report_id})
     _sync_inspection_segregation(db, r)
@@ -3992,14 +3993,15 @@ def _sync_inspection_segregation(db: Session, r: WfInspectionRequest) -> None:
         process_note = bool(process and "usable" in process)
         if not inspection_note and not process_note:
             continue
-        # The process wording is the final segregation decision.
-        if process and "usable" in process:
+        # Inspection only records XRF and a comment. usable is stored as null there,
+        # and treating that as a decision wrote "coating problem / بدون گارانتی" before process decided.
+        if process and process.get("usable") in (True, False):
             chosen = process
-        elif inspection and "usable" in inspection:
+        elif inspection and inspection.get("usable") in (True, False):
             chosen = inspection
         else:
             chosen = None
-        flow = _flow_fields(chosen) if chosen and "usable" in chosen else None
+        flow = _flow_fields(chosen) if chosen else None
         notes = []
         for label, block in (("بازرسی", inspection), ("فرآیند", process)):
             text = str((block or {}).get("problems") or "").strip()
@@ -4022,6 +4024,20 @@ def _sync_inspection_segregation(db: Session, r: WfInspectionRequest) -> None:
                 if marker in blob or (r.code and r.code == (row.inspection_form_serial or "")):
                     existing = row
                     break
+            if existing is None:
+                # Show tafkik may already have opened a blank row for this disassembly. Reuse that row.
+                # A decided row, or a row from an earlier disassembly, is a previous life and stays untouched.
+                life_day = svc._as_date(r.disassembly_date)
+                latest = (
+                    db.query(models.ElectrodeSegregation)
+                    .filter(match)
+                    .order_by(models.ElectrodeSegregation.id.desc())
+                    .first()
+                )
+                if latest is not None and "WF " not in (latest.remarks or "") and not (latest.decision or "").strip():
+                    row_day = latest.disassemble_date or latest.decommission_date
+                    if life_day is None or row_day is None or row_day >= life_day:
+                        existing = latest
         fields = enrich_segregation_fields(
             db,
             serial_nr=serial,
@@ -4035,6 +4051,8 @@ def _sync_inspection_segregation(db: Session, r: WfInspectionRequest) -> None:
             fields["decision"] = None
             fields["coating_quality"] = None
             fields["segregation"] = None
+            if (existing.warranty or "").strip() in ("تحت گارانتی", "بدون گارانتی"):
+                fields["warranty"] = None
         prev_w = ((existing.warranty if existing is not None else None) or "").strip()
         if len(prev_w) >= 10 and prev_w[4:5] == "-" and prev_w[7:8] == "-":
             incoming = (fields.get("warranty") or "").strip()
@@ -4116,6 +4134,22 @@ def _piece_from_report(report: models.InspectionReport | None, kind: str) -> dic
     if not xrf or not note:
         return None
     return {"xrf": xrf, "problems": note, "result": f"XRF {xrf} — {note}", "usable": None}
+
+
+def _refresh_inspection_from_report(r: WfInspectionRequest, report: models.InspectionReport | None) -> None:
+    """A later edit of the Element Inspection form replaces the comment process and TAFKIK still show."""
+    if report is None:
+        return
+    kinds = _piece_kinds(r)
+    block: dict = {}
+    for kind in kinds:
+        item = _piece_from_report(report, kind)
+        if item is None:
+            return
+        block[kind] = item
+    current = _decision_map(r).get("inspection")
+    if current != block:
+        r.decisions = {**_decision_map(r), "inspection": block}
 
 
 def _hand_inspection_on(db: Session, r: WfInspectionRequest, report: models.InspectionReport | None, actor: Any) -> bool:

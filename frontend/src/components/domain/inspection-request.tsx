@@ -309,7 +309,7 @@ function PieceDecision({
     setOpening(kind);
     setOpenError(null);
     try {
-      await electrodeSegregationsApi.ensure({
+      const row = await electrodeSegregationsApi.ensure({
         serial_nr: serial,
         electrode_kind: kind,
         element_nr: d.element_nr,
@@ -317,7 +317,7 @@ function PieceDecision({
         position: d.position,
         on: d.cell?.decommissioning_date || d.disassembly_date || d.cell?.disassembly_date || null,
       });
-      window.open(`/segregation?serial_nr=${encodeURIComponent(serial)}`, "_blank", "noopener");
+      window.open(`/segregation?serial_nr=${encodeURIComponent(serial)}&id=${row.id}`, "_blank", "noopener");
     } catch (err) {
       setOpenError((err as Error).message || "Error");
     } finally {

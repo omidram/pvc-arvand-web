@@ -368,6 +368,11 @@ def ensure_segregation(body: SegregationEnsure, db: Session = Depends(get_db)):
             .order_by(models.ElectrodeSegregation.id.desc())
             .first()
         )
+    # A new disassembly must not reopen and overwrite the previous TAFKIK of the same serial.
+    if existing is not None and body.on is not None:
+        row_day = existing.disassemble_date or existing.decommission_date
+        if row_day is not None and row_day < body.on:
+            existing = None
     fields = enrich_segregation_fields(db, serial_nr=serial, electrode_kind=kind)
     fields.update(_monitoring_fields(db, body))
     if kind:
@@ -383,9 +388,19 @@ def ensure_segregation(body: SegregationEnsure, db: Session = Depends(get_db)):
         return _safe_read(obj)
     changed = False
     for key in _SEG_FLOAT_FIELDS:
-        if getattr(existing, key) is None and fields.get(key) is not None:
-            setattr(existing, key, fields[key])
+        stored = getattr(existing, key)
+        fresh = fields.get(key)
+        # 0 kA is the shutdown reading, not the last running current.
+        if fresh is not None and (stored is None or (key == "decommission_ka" and stored == 0 and fresh > 0)):
+            setattr(existing, key, fresh)
             changed = True
+    remarks = existing.remarks or ""
+    if "Process: —" in remarks and (existing.decision or "").strip() == "coating problem" and (existing.warranty or "").strip() in ("تحت گارانتی", "بدون گارانتی"):
+        existing.decision = None
+        existing.coating_quality = None
+        existing.segregation = None
+        existing.warranty = None
+        changed = True
     if changed:
         db.commit()
         _publish()

@@ -171,6 +171,7 @@ def _norm_at(
 ) -> models.ElectrolyzerNormalization | None:
     end = datetime.combine(at, datetime.max.time())
     start = datetime.combine(at - timedelta(days=30), datetime.min.time())
+    order = (models.ElectrolyzerNormalization.date.desc(), models.ElectrolyzerNormalization.id.desc())
     rows = (
         db.query(models.ElectrolyzerNormalization)
         .filter(
@@ -179,13 +180,17 @@ def _norm_at(
             models.ElectrolyzerNormalization.date <= end,
             models.ElectrolyzerNormalization.date >= start,
         )
-        .order_by(models.ElectrolyzerNormalization.date.desc())
+        .order_by(*order)
         .limit(40)
         .all()
     )
+    # A shutdown writes 0 kA. The last running current is the reading before that zero.
+    fallback = None
     for row in rows:
-        if row.total_current is not None or row.anolyte_temp is not None or row.catholyte_temp is not None:
+        if row.total_current is not None and float(row.total_current) > 0:
             return row
+        if fallback is None and (row.total_current is not None or row.anolyte_temp is not None or row.catholyte_temp is not None):
+            fallback = row
     older = (
         db.query(models.ElectrolyzerNormalization)
         .filter(
@@ -193,14 +198,16 @@ def _norm_at(
             models.ElectrolyzerNormalization.date.isnot(None),
             models.ElectrolyzerNormalization.date <= end,
         )
-        .order_by(models.ElectrolyzerNormalization.date.desc())
+        .order_by(*order)
         .limit(80)
         .all()
     )
     for row in older:
-        if row.total_current is not None or row.anolyte_temp is not None or row.catholyte_temp is not None:
+        if row.total_current is not None and float(row.total_current) > 0:
             return row
-    return rows[0] if rows else (older[0] if older else None)
+        if fallback is None and (row.total_current is not None or row.anolyte_temp is not None or row.catholyte_temp is not None):
+            fallback = row
+    return fallback
 
 
 def _voltage_at(
