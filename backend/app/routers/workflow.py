@@ -3263,7 +3263,19 @@ def cell_on_element_saved(db: Session, el: models.Element, actor: models.User, h
             _cell_move(db, r, "completed", "assembly_data", actor, None, {"choice": "disassemble"}, also=("operation", "cellshop"))
         inspection_on_disassembly(db, el, actor)
         return
-    if not el.decommissioning_date or had_decommission or el.disassembly_date:
+    # Clearing a wrong disassembly puts the element back on the decommission path, or back on the cell.
+    if had_disassembly and not el.disassembly_date:
+        for r in db.query(WfInspectionRequest).filter(WfInspectionRequest.status == "await_request").all():
+            if r.element_id in (None, el.id) and compact_nr(r.element_nr) == key:
+                _insp_move(db, r, "cancelled", "assembly_data", actor, "Disassembly date cleared in Assembly Data")
+    if had_decommission and not el.decommissioning_date and not el.disassembly_date:
+        for r in opened:
+            _cell_move(db, r, "cancelled", "assembly_data", actor, "Decommission date cleared in Assembly Data", also=("operation", "cellshop"))
+        return
+    if not el.decommissioning_date or el.disassembly_date:
+        return
+    # Only a date change opens a request. Saving an old row for another reason must not flood the cartable.
+    if had_decommission and not had_disassembly:
         return
     day = svc._as_date(el.decommissioning_date)
     for r in opened:
@@ -3271,8 +3283,6 @@ def cell_on_element_saved(db: Session, el: models.Element, actor: models.User, h
             r.decommission_date = day
             _cell_move(db, r, "await_shop", "assembly_data", actor, None, {"date": _iso(day)})
     if opened or _open_cell_requests(db, el.element_nr) or day is None:
-        return
-    if not (0 <= (date.today() - day).days <= AUTO_REQUEST_DAYS):
         return
     seq = _next_seq(db, WfCellRequest.seq)
     r = WfCellRequest(
@@ -3505,7 +3515,6 @@ def _attach_report(db: Session, r: WfInspectionRequest, report_id: int, actor: A
     r.report_id = report_id
     report = db.get(models.InspectionReport, report_id)
     _copy_request_deposits(db, r, report)
-    _refresh_inspection_from_report(r, report)
     r.updated_at = _now()
     _event(db, "inspection", r, "report_filled", actor, r.status, note, {"report_id": report_id})
     _sync_inspection_segregation(db, r)
@@ -4062,11 +4071,6 @@ def _sync_inspection_segregation(db: Session, r: WfInspectionRequest) -> None:
                 fields["warranty"] = f"{prev_w} / {incoming}"[:100]
         if inspection and inspection.get("xrf"):
             fields["xrf"] = inspection["xrf"]
-            if report is not None:
-                if kind == "anode":
-                    report.xrf_anode = inspection["xrf"]
-                elif kind == "cathode":
-                    report.xrf_cathode = inspection["xrf"]
         fields["electrode_kind"] = kind
         fields["serial_nr"] = serial
         fields["inspection_date"] = date_type.today()
@@ -4153,16 +4157,8 @@ def _refresh_inspection_from_report(r: WfInspectionRequest, report: models.Inspe
 
 
 def _hand_inspection_on(db: Session, r: WfInspectionRequest, report: models.InspectionReport | None, actor: Any) -> bool:
-    """Inspection is finished only when the form carries XRF and a comment. Process sees it next."""
+    """Process sees the request after inspection confirms the XRF and comment on the request itself."""
     kinds = _piece_kinds(r)
-    if not _side_ready(_decision_map(r), "inspection", kinds):
-        block: dict = {}
-        for kind in kinds:
-            item = _piece_from_report(report, kind)
-            if item is None:
-                return False
-            block[kind] = item
-        r.decisions = {**_decision_map(r), "inspection": block}
     if r.status == "await_inspection" and _side_ready(_decision_map(r), "inspection", kinds):
         _insp_move(db, r, "await_process", "sent_process", actor, None, {"report_id": getattr(report, "id", None)})
         return True
@@ -4191,12 +4187,10 @@ def inspection_decide(request_id: int, body: InspDecideIn, db: Session = Depends
         if piece is None and body.side == "process":
             raise HTTPException(400, f"Choose the status of the {kind}")
         if body.side == "inspection":
-            typed = _piece_from_report(report, kind)
-            if typed is None and piece is not None and ((piece.xrf or "").strip() or (piece.problems or "").strip()):
-                typed = _normalize_piece(piece, kind, "inspection")
-            if typed is None:
-                raise HTTPException(400, f"Save the XRF value and the inspection comment for the {kind} on the Element Inspection form")
-            block[kind] = typed
+            # The four fields on the request are the inspection decision. The Element Inspection form is saved on its own.
+            if piece is None:
+                raise HTTPException(400, f"Enter the XRF value and the inspection comment for the {kind}")
+            block[kind] = _normalize_piece(piece, kind, "inspection")
         else:
             block[kind] = _normalize_piece(piece, kind, "process")
     r.decisions = {**_decision_map(r), body.side: block}
