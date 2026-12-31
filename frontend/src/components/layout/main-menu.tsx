@@ -144,6 +144,11 @@ export function MainMenu() {
                 { href: "/search", label: t("mainMenu.search"), allowed: canView("search") },
                 { href: "/storage", label: t("nav.storage"), allowed: WAREHOUSE_VIEW_KEYS.some((k) => canView(k)) },
                 { href: "/cartable", label: t("nav.cartable"), allowed: CARTABLE_VIEW_KEYS.some((k) => canView(k)) },
+                {
+                  href: "/work-orders",
+                  label: t("nav.workOrders"),
+                  allowed: canView("wf_planner") || canView("wf_c90") || canView("wf_cellshop") || canView("elements"),
+                },
               ],
               [
                 { href: "/voltage", label: t("mainMenu.standardizedVoltage"), allowed: canView("voltage") },

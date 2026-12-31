@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 
 from . import models
 from .plant_topology import format_electrolyzer_name, is_bluestar_name
+from .calculations import disassembly_day_allowed
 from .warehouse import compact_nr, dol_for_element, load_shutdown_windows
 
 _NOT_A_PART = re.compile(r"\d")
@@ -235,6 +236,8 @@ def close_superseded_by(db: Session, saved: models.Element) -> int:
         other_start = installed_on(row)
         if other_start is None or not other_start < start:
             continue
+        if not disassembly_day_allowed(row, start):
+            continue
         row.disassembly_date = start
         row.dol_days = dol_for_element(row, load_shutdown_windows(db))
         closed += 1
@@ -248,6 +251,8 @@ def close_all_superseded(db: Session) -> int:
     closed = 0
     for element_id, end in superseded_map(rows).items():
         row = by_id[element_id]
+        if not disassembly_day_allowed(row, end):
+            continue
         row.disassembly_date = end
         row.dol_days = dol_for_element(row, load_shutdown_windows(db))
         closed += 1
@@ -285,6 +290,8 @@ def close_same_life_copies(db: Session, el: models.Element, day: date) -> int:
         if other.id == el.id or not is_open(other) or bluestar_twin(el, other):
             continue
         if not same_build(el, other):
+            continue
+        if not disassembly_day_allowed(other, day):
             continue
         if windows is None:
             windows = load_shutdown_windows(db)
@@ -572,6 +579,8 @@ def _apply_selected(db: Session, selection: dict, plan: dict | None = None) -> d
         end = close_on.get(element_id)
         if row is None or end is None or not is_open(row):
             continue
+        if not disassembly_day_allowed(row, end):
+            continue
         row.disassembly_date = end
         row.dol_days = dol_for_element(row, windows)
         closed += 1
@@ -601,6 +610,8 @@ def _apply_once(db: Session, plan: dict) -> dict:
     for element_id, end in plan["superseded"].items():
         row = by_id.get(element_id)
         if row is None or not is_open(row):
+            continue
+        if not disassembly_day_allowed(row, end):
             continue
         row.disassembly_date = end
         row.dol_days = dol_for_element(row, load_shutdown_windows(db))

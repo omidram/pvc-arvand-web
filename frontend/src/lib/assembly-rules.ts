@@ -16,6 +16,29 @@ export function normalizeCellPosition(value: unknown): string | null {
   return String(number).padStart(3, "0");
 }
 
+function lifeDay(value: unknown): string | null {
+  const text = String(value ?? "").trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return null;
+  const year = Number(text.slice(0, 4));
+  if (year < 1990 || year > 2045) return null;
+  return text;
+}
+
+export function assemblyDateOrderError(
+  values: Record<string, unknown>,
+  t: (path: string) => string,
+): string | null {
+  const steps = ["assembly_date", "commissioning_date", "decommissioning_date", "disassembly_date"] as const;
+  let previous: string | null = null;
+  for (const field of steps) {
+    const day = lifeDay(values[field]);
+    if (!day) continue;
+    if (previous && day < previous) return t("elements.dateOrder");
+    previous = day;
+  }
+  return null;
+}
+
 export function assemblyPositionError(
   value: unknown,
   t: (path: string) => string,

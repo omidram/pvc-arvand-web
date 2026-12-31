@@ -254,6 +254,70 @@ def _as_date(value):
     return None
 
 
+_LIFE_DATE_STEPS = (
+    ("assembly_date", "Assembly date"),
+    ("commissioning_date", "Commissioning date"),
+    ("decommissioning_date", "Decommissioning date"),
+    ("disassembly_date", "Disassembly date"),
+)
+
+
+def _life_day(value):
+    """Life dates are compared as calendar days, including ISO text from the form."""
+    day = _as_date(value)
+    if day is not None:
+        return day
+    if isinstance(value, str):
+        text = value.strip()[:10]
+        try:
+            parsed = date_cls.fromisoformat(text)
+        except ValueError:
+            return None
+        return _as_date(parsed)
+    return None
+
+
+def life_date_order_error(assembly_date, commissioning_date, decommissioning_date, disassembly_date) -> str | None:
+    """Each filled life date must be the same day or later than the previous filled date."""
+    previous_label = None
+    previous_day = None
+    values = (assembly_date, commissioning_date, decommissioning_date, disassembly_date)
+    for (_field, label), raw in zip(_LIFE_DATE_STEPS, values):
+        day = _life_day(raw)
+        if day is None:
+            continue
+        if previous_day is not None and day < previous_day:
+            return f"{label} cannot be before {previous_label} ({previous_day.isoformat()})."
+        previous_label = label
+        previous_day = day
+    return None
+
+
+def element_life_date_error(el) -> str | None:
+    return life_date_order_error(
+        getattr(el, "assembly_date", None),
+        getattr(el, "commissioning_date", None),
+        getattr(el, "decommissioning_date", None),
+        getattr(el, "disassembly_date", None),
+    )
+
+
+def disassembly_day_allowed(el, day) -> bool:
+    """A written disassembly day must stay on or after this life's own dates."""
+    end = _life_day(day)
+    if end is None:
+        return False
+    for raw in (
+        getattr(el, "assembly_date", None),
+        getattr(el, "commissioning_date", None),
+        getattr(el, "decommissioning_date", None),
+    ):
+        start = _life_day(raw)
+        if start is not None and end < start:
+            return False
+    return True
+
+
 def days_on_line(commissioning_date, decommissioning_date, reference_today=None) -> int | None:
     start = _as_date(commissioning_date)
     if not start:

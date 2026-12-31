@@ -467,8 +467,13 @@ def clear_electrolyzer_to_shop(
     today = date.today()
     actor = user.full_name or user.username
     note = f"Cleared from {selected}: numbers were wrong, kept in the shop for a new arrangement"
+    from ..calculations import life_date_order_error
+
     for el in rows:
         if el.decommissioning_date is None:
+            problem = life_date_order_error(el.assembly_date, el.commissioning_date, today, el.disassembly_date)
+            if problem:
+                raise HTTPException(status_code=400, detail=problem)
             el.decommissioning_date = today
         el.electrolyzer = None
         el.position = None

@@ -32,6 +32,7 @@ from ..plant_topology import all_electrolyzers, format_electrolyzer_name
 from ..relations_sync import link_serial
 from ..segregation_enrich import disassembly_monitoring, enrich_segregation_fields, format_service_life
 from ..segregation_flow import classify_row
+from ..calculations import life_date_order_error
 from ..warehouse import _life_key, compact_eq, compact_nr, ensure_indexed, load_compact_index, rows_of
 from ..electrode_lifecycle import (
     coating_check_on_inspect,
@@ -5123,6 +5124,9 @@ def assemble_stamp(request_id: int, body: AssembleStampIn, db: Session = Depends
         el.membrane_nr = r.membrane_nr
         el.membrane_type = r.membrane_type
         el.assembly_date = day
+    problem = life_date_order_error(el.assembly_date, el.commissioning_date, el.decommissioning_date, el.disassembly_date)
+    if problem:
+        raise HTTPException(400, problem)
     _sync_saved_element(db, el)
     r.element_id = el.id
     r.element_nr = el.element_nr
@@ -5248,6 +5252,11 @@ def assemble_disassemble(request_id: int, body: AssembleStampIn, db: Session = D
     if el is not None:
         from .elements import _sync_saved_element
 
+        problem = life_date_order_error(
+            el.assembly_date, el.commissioning_date, el.decommissioning_date or day, day
+        )
+        if problem:
+            raise HTTPException(400, problem)
         el.disassembly_date = day
         if el.decommissioning_date is None:
             el.decommissioning_date = day
@@ -5322,6 +5331,9 @@ def assemble_position(request_id: int, body: AssemblePositionIn, db: Session = D
     el.electrolyzer = electrolyzer
     el.position = position
     if el.commissioning_date is None:
+        problem = life_date_order_error(el.assembly_date, date.today(), el.decommissioning_date, el.disassembly_date)
+        if problem:
+            raise HTTPException(400, problem)
         el.commissioning_date = date.today()
     if (body.note or "").strip():
         extra = (body.note or "").strip()

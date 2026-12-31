@@ -22,7 +22,7 @@ from ..assembly_integrity import (
     plan_repairs,
     summarize,
 )
-from ..calculations import element_dol, last_assembly_date, shutdowns_affecting
+from ..calculations import element_dol, element_life_date_error, last_assembly_date, life_date_order_error, shutdowns_affecting
 from ..relations_sync import apply_defined_groups, find_master, link_group, link_serial, sync_element_group
 from ..warehouse import compact_eq, compact_nr, ensure_indexed, import_contractor_repairs, load_compact_index, load_shutdown_windows
 from ..crud import build_crud_router
@@ -546,6 +546,27 @@ def _apply_assembly_import(db: Session, parsed: dict, mode: str, progress=None, 
         if el is None:
             el = _open_row_for_import(db, payload, dismantle_date)
         if el is not None:
+            proposed = {
+                "assembly_date": el.assembly_date,
+                "commissioning_date": el.commissioning_date,
+                "decommissioning_date": el.decommissioning_date,
+                "disassembly_date": el.disassembly_date,
+            }
+            for field, value in payload.items():
+                if mode == "disassembly" and field not in {"disassembly_date", "decommissioning_date", "decommission_reason", "remarks"}:
+                    continue
+                if field in {"disassembly_date", "decommissioning_date"} and value is None and getattr(el, field) is not None:
+                    continue
+                if field in proposed:
+                    proposed[field] = value
+            if life_date_order_error(
+                proposed["assembly_date"],
+                proposed["commissioning_date"],
+                proposed["decommissioning_date"],
+                proposed["disassembly_date"],
+            ):
+                skipped += 1
+                continue
             for field, value in payload.items():
                 if mode == "disassembly" and field not in {"disassembly_date", "decommissioning_date", "decommission_reason", "remarks"}:
                     continue
@@ -559,6 +580,9 @@ def _apply_assembly_import(db: Session, parsed: dict, mode: str, progress=None, 
             skipped += 1
             continue
         elif dismantle_date is None and _open_number_blocks_import(db, payload):
+            skipped += 1
+            continue
+        elif life_date_order_error(assembly_date, commissioning_date, dismantle_date, dismantle_date):
             skipped += 1
             continue
         else:
@@ -921,6 +945,12 @@ def _blank(value) -> bool:
     return value is None or (isinstance(value, str) and not value.strip())
 
 
+def _reject_life_dates(el: models.Element) -> None:
+    problem = element_life_date_error(el)
+    if problem:
+        raise HTTPException(status_code=422, detail=problem)
+
+
 def _check_required(data: dict, existing: models.Element | None = None) -> None:
     """New installations need all key fields; a saved one may not lose a value it already has."""
     missing = []
@@ -946,6 +976,7 @@ def create_element(payload: schemas.ElementBase, db: Session = Depends(get_db), 
     if not str(data.get("element_nr") or "").strip():
         data["element_nr"] = _next_element_nr(db)
     obj = models.Element(**data)
+    _reject_life_dates(obj)
     _reject_same_installation(db, obj)
     _reject_occupied_cell(db, obj)
     _reject_duplicate_open_number(db, obj)
@@ -980,6 +1011,7 @@ def update_element(item_id: int, payload: schemas.ElementBase, db: Session = Dep
         data["position"] = _normalize_position(data.get("position"))
     for key, value in data.items():
         setattr(obj, key, value)
+    _reject_life_dates(obj)
     _reject_renamed_element(previous_nr, obj.element_nr)
     _reject_duplicate_open_number(db, obj)
     _reject_flow_move(db, obj, previous_nr, previous_el, previous_pos)

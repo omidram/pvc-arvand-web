@@ -366,6 +366,11 @@ def relocate_element(db: Session, body: ShopRelocate, user: models.User) -> dict
         membrane_info=old.membrane_info,
         remarks=(body.note or "").strip() or f"Moved from {old.electrolyzer or '—'}-{old.position or '—'} (healthy cell)",
     )
+    from ..calculations import element_life_date_error
+
+    problem = element_life_date_error(new)
+    if problem:
+        raise HTTPException(status_code=400, detail=problem)
     _reject_same_installation(db, new)
     db.add(new)
     _sync_saved_element(db, new)

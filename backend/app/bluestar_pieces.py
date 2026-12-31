@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from . import models
 from .assembly_integrity import electrolyzer_aliases, is_open
-from .calculations import element_dol, shutdowns_affecting
+from .calculations import element_dol, life_date_order_error, shutdowns_affecting
 from .plant_topology import format_electrolyzer_name, is_bluestar_name
 from .warehouse import compact_nr, load_shutdown_windows
 
@@ -128,6 +128,11 @@ def mirror_piece_to_element(db: Session, piece: models.BluestarPiece) -> models.
     el.element_nr = number[:50]
     el.electrolyzer = name
     el.position = piece.position
+    problem = life_date_order_error(
+        piece.assembly_date, piece.commissioning_date, piece.decommissioning_date, piece.disassembly_date
+    )
+    if problem:
+        raise HTTPException(status_code=422, detail=problem)
     el.assembly_date = piece.assembly_date
     el.commissioning_date = piece.commissioning_date
     el.decommissioning_date = piece.decommissioning_date

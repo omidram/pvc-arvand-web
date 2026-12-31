@@ -24,7 +24,7 @@ import { formatDate, sameNr } from "@/lib/utils";
 import { workflowApi, type AssemblyPoolRow } from "@/lib/workflow";
 import { useI18n } from "@/lib/i18n/context";
 import { useAuth } from "@/lib/auth/context";
-import { assemblyPositionError, normalizeCellPosition } from "@/lib/assembly-rules";
+import { assemblyDateOrderError, assemblyPositionError, normalizeCellPosition } from "@/lib/assembly-rules";
 import { useFieldOptions, withCombos } from "@/lib/use-field-options";
 import { ELEMENT_REQUIRED, requiredError, withRequired } from "@/lib/required-fields";
 import { useElectrolyzerNames } from "@/components/ui/electrolyzer-combo";
@@ -289,11 +289,13 @@ export function AssemblyDataForm() {
         validate={(values, { isNew }) => {
           const required = isNew ? requiredError(values, fields, ELEMENT_REQUIRED, t) : null;
           const position = assemblyPositionError(values.position, t);
-          if (!isNew || !pool.data) return required ?? position;
+          const dates = assemblyDateOrderError(values, t);
+          if (required || position || dates) return required ?? position ?? dates;
+          if (!isNew || !pool.data) return null;
           const allowed = (kind: "anode" | "cathode", serial: unknown) =>
             !String(serial ?? "").trim() || stockRows.some((row) => row.kind === kind && sameNr(row.serial, String(serial)));
           if (!allowed("anode", values.anode_nr) || !allowed("cathode", values.cathode_nr)) return t("assemblyStock.notInPool");
-          return required ?? position;
+          return null;
         }}
         onSave={async (id, values) => {
           await updateMutation.mutateAsync({ id, payload: withAssemblyPayload(values) });

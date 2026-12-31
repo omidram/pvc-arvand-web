@@ -16,7 +16,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from . import models
-from .calculations import element_dol, serial_dol, shutdowns_affecting
+from .calculations import element_dol, life_date_order_error, serial_dol, shutdowns_affecting
 from .plant_topology import all_electrolyzers, format_electrolyzer_name, is_valid_electrolyzer_name, norm_pos
 from .relations_sync import is_junk_serial, target_group
 from .warehouse import BUCKETS, _as_date, _grouped, _iso, _life_key, build_board, compact_eq, compact_nr, load_shutdown_windows, rows_of
@@ -548,6 +548,11 @@ def advance_stage(
     started = _as_date(el.decommissioning_date) or _as_date(el.commissioning_date) or _as_date(el.assembly_date)
     if started and day < started:
         raise ValueError(f"Dismantling date {day.isoformat()} is before the element was switched off ({started.isoformat()})")
+    problem = life_date_order_error(
+        el.assembly_date, el.commissioning_date, el.decommissioning_date or day, day
+    )
+    if problem:
+        raise ValueError(problem)
     if el.decommissioning_date is None:
         el.decommissioning_date = day
     el.disassembly_date = day
