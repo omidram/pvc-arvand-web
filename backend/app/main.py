@@ -8,8 +8,6 @@ from sqlalchemy import inspect, text
 from . import alerts_engine, arialims_sync_scheduler, audit, backup_scheduler, models, ticket_models, voltage_sync_scheduler, workflow_models  # noqa: F401
 from .audit_middleware import AuditMiddleware
 from .auth import INSPECTION_COLLAB_KEYS, require_any_form_access, require_form_access, seed_default_admin
-from .cell_component_names import persist_industrial_names
-from .inspection_reason_names import persist_industrial_reasons
 from .config import settings
 from .database import Base, SessionLocal, engine
 from .paths import static_dir
@@ -597,7 +595,7 @@ def _clear_text_in_segregation_measures() -> None:
         return
 
 
-_clear_text_in_segregation_measures()
+# Startup leaves stored segregation values as the plant saved them.
 
 
 def _ensure_shutdown_trip_columns() -> None:
@@ -648,7 +646,7 @@ def _drop_offline_electrolyzer_samples() -> None:
         print(f"Could not remove E1/H2 samples after 17 Aban 1405: {exc}")
 
 
-_drop_offline_electrolyzer_samples()
+# Startup does not delete stored voltage or load samples.
 
 
 def _repair_shutdown_history() -> None:
@@ -672,7 +670,7 @@ def _repair_shutdown_history() -> None:
         db.close()
 
 
-_repair_shutdown_history()
+# Startup does not rewrite, delete, or reload shutdown rows.
 
 
 def _ensure_coating_warranty_columns() -> None:
@@ -812,28 +810,11 @@ _ensure_assembly_inspection_columns()
 with SessionLocal() as _db:
     seed_default_admin(_db)
     alerts_engine.ensure_default_rules(_db)
-    persist_industrial_names(_db)
-    persist_industrial_reasons(_db)
-    try:
-        from .coating_names import normalize_stored
-
-        if normalize_stored(_db):
-            _db.commit()
-    except Exception:  # noqa: BLE001
-        _db.rollback()
-    try:
-        from .routers.field_options import seed_field_options
-
-        seed_field_options(_db)
-    except Exception:  # noqa: BLE001
-        _db.rollback()
+    # Catalog names and field lists stay as stored. An update must not rewrite them.
     try:
         from . import arialims_sync as _arialims_sync
 
         _arialims_sync.get_or_create_settings(_db)  # default URL + bundled sample points
-        from .plant_import import apply_bundled_membrane_use
-
-        apply_bundled_membrane_use(_db)
     except Exception:  # noqa: BLE001
         _db.rollback()
 
@@ -889,97 +870,8 @@ def _start_schedulers() -> None:
     ensure_hot_indexes()
     import logging
 
-    from .database import SessionLocal
-    from .m2_arrangement import install_sheets_once
-    from .serial_codes import normalize_stored_serials
-
-    db = SessionLocal()
-    try:
-        tidied = normalize_stored_serials(db)
-        db.commit()
-        if tidied["records_merged"] or tidied["values_rewritten"]:
-            logging.getLogger("uvicorn.error").info(
-                "Anode/cathode codes without spaces: merged %s records, rewrote %s values",
-                tidied["records_merged"],
-                tidied["values_rewritten"],
-            )
-    except Exception:
-        db.rollback()
-        logging.getLogger("uvicorn.error").exception("Anode/cathode code cleanup failed")
-    finally:
-        db.close()
-
-    db = SessionLocal()
-    try:
-        added = install_sheets_once(db)
-        from .bluestar_pieces import ensure_bluestar_pieces
-
-        linked = ensure_bluestar_pieces(db)
-        db.commit()
-        if added or linked:
-            logging.getLogger("uvicorn.error").info("Installed %s L2/M2 cells and linked %s Blue Star pieces", added, linked)
-    except Exception:
-        db.rollback()
-        logging.getLogger("uvicorn.error").exception("M2 sheet install failed")
-    finally:
-        db.close()
-    db = SessionLocal()
-    try:
-        from .routers.work_orders import ensure_global_work_order_numbers
-
-        renumbered = ensure_global_work_order_numbers(db)
-        from .routers.workflow import release_removed_signoffs
-
-        moved = release_removed_signoffs(db)
-        from .ready_shop_repair import repair_ready_shop
-
-        repaired = repair_ready_shop(db)
-        from .pair_repair import repair_unpaired_inspections
-
-        logging.getLogger("uvicorn.error").info("Checking unpaired inspection flows")
-        paired = repair_unpaired_inspections(db)
-        logging.getLogger("uvicorn.error").info(
-            "Unpaired inspection check finished: deleted %s, created %s, closed %s",
-            paired["deleted"],
-            paired["created"],
-            paired["closed"],
-        )
-        if (
-            renumbered
-            or moved
-            or repaired["deleted"]
-            or repaired["created"]
-            or repaired["changed"]
-            or repaired.get("closed")
-            or paired["deleted"]
-            or paired["created"]
-            or paired["closed"]
-            or paired["reports"]
-            or paired["segregation"]
-            or paired.get("done")
-        ):
-            db.commit()
-            if paired["deleted"] or paired["created"]:
-                logging.getLogger("uvicorn.error").info(
-                    "Unpaired inspection repair removed %s flows and opened %s paired flows",
-                    paired["deleted"],
-                    paired["created"],
-                )
-            if repaired["deleted"] or repaired["created"] or repaired["changed"]:
-                logging.getLogger("uvicorn.error").info(
-                    "Ready-in-shop repair removed %s duplicate rows and created %s",
-                    repaired["deleted"],
-                    repaired["created"],
-                )
-            if renumbered:
-                logging.getLogger("uvicorn.error").info("Renumbered %s work orders onto one sequence", renumbered)
-            if moved:
-                logging.getLogger("uvicorn.error").info("Moved %s inspection and assemble requests onto the new steps", moved)
-    except Exception:
-        db.rollback()
-        logging.getLogger("uvicorn.error").exception("Work order numbering failed")
-    finally:
-        db.close()
+    # An update starts the program. It must not close, merge, delete, or reload plant rows.
+    logging.getLogger("uvicorn.error").info("Startup left the stored plant database unchanged")
     from .link_sync import start as start_link_sync
 
     start_link_sync()

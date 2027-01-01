@@ -429,9 +429,7 @@ if ! build_frontend; then
   echo "ساخت فرانت‌اند ناموفق بود و نسخه قبلی سالمی هم نمانده. برنامه اجرا نشد." >&2
   exit 1
 fi
-if ! load_bundled_launch; then
-  echo "ورود خودکار انجام نشد. برنامه با پایگاه قبلی بالا می‌آید." >&2
-fi
+echo "آپدیت فایل‌های راه‌اندازی را دوباره وارد پایگاه نمی‌کند. همان پایگاه فعلی می‌ماند."
 
 load_assembly_coatings() {
   local zip="$ROOT/docs/plant-data/launch/all-files.zip"
@@ -468,9 +466,7 @@ load_assembly_coatings() {
   return 1
 }
 
-if ! load_assembly_coatings; then
-  echo "به‌روزرسانی شرکت پوشش‌دهنده انجام نشد. برنامه بالا می‌آید." >&2
-fi
+echo "آپدیت اسمبلی‌دیتا را دوباره وارد پایگاه نمی‌کند."
 
 load_bundled_tafkik() {
   local xlsx="$ROOT/docs/plant-data/TAFKIK.xlsx"
@@ -507,9 +503,7 @@ load_bundled_tafkik() {
   return 1
 }
 
-if ! load_bundled_tafkik; then
-  echo "به‌روزرسانی تفکیک انجام نشد. برنامه بالا می‌آید." >&2
-fi
+echo "آپدیت فایل تفکیک را دوباره وارد پایگاه نمی‌کند."
 start_backend
 wait_http "http://127.0.0.1:${BACK_PORT}/health" 180 || {
   echo "بک‌اند قبل از فرانت‌اند بالا نیامد. اگر لاگ هنوز روی شروع برنامه است، چند دقیقه صبر کنید و دوباره همین دستور را نزنید تا استارت تمام شود. آخر لاگ:" >&2
