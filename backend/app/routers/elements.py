@@ -621,10 +621,8 @@ def _apply_assembly_import(db: Session, parsed: dict, mode: str, progress=None, 
     db.flush()
     if mode != "disassembly":
         _sync_latest_electrode_coatings(db)
-    from ..assembly_integrity import close_stale_open_copies, drop_repeated_open_copies, merge_repeated_installations
+    from ..assembly_integrity import drop_repeated_open_copies
 
-    merge_repeated_installations(db)
-    close_stale_open_copies(db)
     drop_repeated_open_copies(db)
     closed_replaced = close_all_superseded(db) if mode != "disassembly" else 0
 

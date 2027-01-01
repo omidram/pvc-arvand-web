@@ -175,23 +175,16 @@ def repair_ready_shop(db: Session) -> dict:
             changed, created, deleted = _rebuild_ready_shop(db)
         db.add(models.AppOnce(key=ONCE_KEY, note=f"created {created}, removed {deleted}"))
         changed = True
-    from .assembly_integrity import (
-        close_all_superseded,
-        close_stale_open_copies,
-        drop_repeated_open_copies,
-        merge_repeated_installations,
-    )
+    from .assembly_integrity import close_all_superseded, drop_repeated_open_copies
 
-    merged = merge_repeated_installations(db)
-    stale = close_stale_open_copies(db)
-    for line in merged + stale:
-        logger.warning("Assembly Data repeat: %s", line)
+    # Startup must not close or merge live installations. V 3.47 did that on every
+    # restart and emptied cells the shop had already filled, including B2 and C2.
     dropped = drop_repeated_open_copies(db)
     closed = close_all_superseded(db)
-    deleted += len(merged) + dropped
-    if merged or stale or dropped or closed:
+    deleted += dropped
+    if dropped or closed:
         changed = True
-    return {"deleted": deleted, "created": created, "changed": changed, "closed": closed + len(stale)}
+    return {"deleted": deleted, "created": created, "changed": changed, "closed": closed}
 
 
 def _rebuild_ready_shop(db: Session) -> tuple[bool, int, int]:

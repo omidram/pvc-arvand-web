@@ -144,16 +144,16 @@ if err:
 PY
 }
 
-# Each update used to leave a full copy forever (pre_update_*.db). Keep the newest
-# one so a failed update can still roll back, and drop the older copies.
+# Keep the last ten pre-update copies. Keeping only the newest one deleted last
+# night's good database as soon as the next update copied the damaged file.
 prune_old_pre_updates() {
   local dir="$INSTANCE/backups"
   [ -d "$dir" ] || return 0
-  local keep=1 path
+  local keep=10 path
   while IFS= read -r path; do
     [ -n "$path" ] || continue
     if (( keep > 0 )); then
-      keep=0
+      keep=$((keep - 1))
       continue
     fi
     echo "حذف کپی قدیمی آپدیت → $path"
@@ -168,8 +168,8 @@ snapshot_db() {
   db_kb="$(du -k "$DB" | awk '{print $1}')"
   rm -f "$INSTANCE/last-snapshot.txt"
   if (( free_kb < db_kb + 500000 )); then
-    echo "فضای دیسک برای یک کپی کامل از پایگاه کافی نیست؛ کپی گرفته نشد تا خطای disk I/O تکرار نشود."
-    return 0
+    echo "فضای دیسک برای یک کپی کامل از پایگاه کافی نیست. آپدیت انجام نشد تا اگر داده خراب شد بشود برگرداند." >&2
+    return 1
   fi
   stamp="$(date +%Y%m%d_%H%M%S)"
   dest="$INSTANCE/backups/pre_update_${stamp}.db"
@@ -355,7 +355,12 @@ if [[ "$PHASE" != "--run" ]]; then
     echo "پایگاه داده هنوز باز نمی‌شود. برنامه اجرا نشد تا داده کارخانه بازنویسی نشود." >&2
     exit 1
   fi
-  snapshot_db
+  if ! snapshot_db; then
+    echo "نسخه پشتیبان قبل از آپدیت گرفته نشد. برنامه با همان پایگاه قبلی دوباره اجرا می‌شود." >&2
+    start_backend
+    start_frontend
+    exit 1
+  fi
   if ! git_sync; then
     echo "گیت به‌روز نشد. همان نسخه قبلی دوباره اجرا می‌شود." >&2
   fi
