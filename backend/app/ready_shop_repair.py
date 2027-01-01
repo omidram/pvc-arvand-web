@@ -6,6 +6,7 @@ single assemble request in the ready-in-shop step.
 """
 from __future__ import annotations
 
+import logging
 from datetime import date, datetime
 
 from sqlalchemy import func
@@ -16,6 +17,8 @@ from .assembly_integrity import is_open
 from .bluestar_pieces import detach_element
 from .warehouse import compact_nr
 from .workflow_models import WfAssembleRequest, WfEvent
+
+logger = logging.getLogger("uvicorn.error")
 
 ASSEMBLY_DAY = date(2026, 12, 2)  # 11 Azar 1405
 RECREATE = {
@@ -158,7 +161,40 @@ def _activate(db: Session, element: models.Element, opens: list[WfAssembleReques
     return changed
 
 
+ONCE_KEY = "ready_shop_9167"
+
+
 def repair_ready_shop(db: Session) -> dict:
+    deleted = 0
+    created = 0
+    changed = False
+    # The ready-in-shop rebuild is a single correction. Run again, it would bring 9167 and
+    # its request back after the plant has taken the cell apart or cancelled the request.
+    if db.get(models.AppOnce, ONCE_KEY) is None:
+        if not _rows(db, "9167"):
+            changed, created, deleted = _rebuild_ready_shop(db)
+        db.add(models.AppOnce(key=ONCE_KEY, note=f"created {created}, removed {deleted}"))
+        changed = True
+    from .assembly_integrity import (
+        close_all_superseded,
+        close_stale_open_copies,
+        drop_repeated_open_copies,
+        merge_repeated_installations,
+    )
+
+    merged = merge_repeated_installations(db)
+    stale = close_stale_open_copies(db)
+    for line in merged + stale:
+        logger.warning("Assembly Data repeat: %s", line)
+    dropped = drop_repeated_open_copies(db)
+    closed = close_all_superseded(db)
+    deleted += len(merged) + dropped
+    if merged or stale or dropped or closed:
+        changed = True
+    return {"deleted": deleted, "created": created, "changed": changed, "closed": closed + len(stale)}
+
+
+def _rebuild_ready_shop(db: Session) -> tuple[bool, int, int]:
     deleted = 0
     created = 0
     changed = False
@@ -211,11 +247,4 @@ def repair_ready_shop(db: Session) -> dict:
             stay.assembly_date = ASSEMBLY_DAY
             changed = True
     changed = _activate(db, stay, opens, states) or changed or created > 0
-    from .assembly_integrity import close_all_superseded, drop_repeated_open_copies
-
-    dropped = drop_repeated_open_copies(db)
-    closed = close_all_superseded(db)
-    deleted += dropped
-    if dropped or closed:
-        changed = True
-    return {"deleted": deleted, "created": created, "changed": changed, "closed": closed}
+    return changed, created, deleted

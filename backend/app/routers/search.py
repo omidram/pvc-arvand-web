@@ -7,6 +7,8 @@ from sqlalchemy.orm import Session
 
 from .. import models
 from ..database import get_db
+from ..serial_codes import tidy
+from ..warehouse import compact_nr
 
 router = APIRouter(prefix="/search", tags=["search"])
 
@@ -54,11 +56,20 @@ SEGREGATION_FIELDS = [
 ]
 
 
+def _serial_match(column, like: str):
+    """Match a typed anode/cathode code even when the stored spelling still has a space."""
+    compact = "".join(like.strip("%").split()).upper()
+    clauses = [column.ilike(like)]
+    if compact:
+        clauses.append(func.upper(func.replace(column, " ", "")).like(f"%{compact}%"))
+    return or_(*clauses)
+
+
 def _element_text(like: str):
     return or_(
         models.Element.element_nr.ilike(like),
-        models.Element.anode_nr.ilike(like),
-        models.Element.cathode_nr.ilike(like),
+        _serial_match(models.Element.anode_nr, like),
+        _serial_match(models.Element.cathode_nr, like),
         models.Element.membrane_nr.ilike(like),
         models.Element.remarks.ilike(like),
     )
@@ -67,8 +78,8 @@ def _element_text(like: str):
 def _inspection_text(like: str):
     return or_(
         models.InspectionReport.element_nr.ilike(like),
-        models.InspectionReport.anode_nr.ilike(like),
-        models.InspectionReport.cathode_nr.ilike(like),
+        _serial_match(models.InspectionReport.anode_nr, like),
+        _serial_match(models.InspectionReport.cathode_nr, like),
         models.InspectionReport.electrode_nr_anode.ilike(like),
         models.InspectionReport.electrode_nr_cathode.ilike(like),
         models.InspectionReport.membrane_nr.ilike(like),
@@ -89,8 +100,8 @@ def _segregations_for(db: Session, like: str | None, limit: int):
     if like:
         query = query.filter(
             or_(
-                models.ElectrodeSegregation.serial_nr.ilike(like),
-                models.ElectrodeSegregation.pair_serial_nr.ilike(like),
+                _serial_match(models.ElectrodeSegregation.serial_nr, like),
+                _serial_match(models.ElectrodeSegregation.pair_serial_nr, like),
                 models.ElectrodeSegregation.inspection_form_serial.ilike(like),
                 models.ElectrodeSegregation.decision.ilike(like),
             )
@@ -131,14 +142,15 @@ def _passive_q(db: Session):
 
 @router.get("")
 def search_all(q: str = Query(min_length=1), db: Session = Depends(get_db)):
+    q = tidy(q.strip())
     like = f"%{q}%"
 
     elements = (
         db.query(models.Element)
         .filter(
             (models.Element.element_nr.ilike(like))
-            | (models.Element.anode_nr.ilike(like))
-            | (models.Element.cathode_nr.ilike(like))
+            | _serial_match(models.Element.anode_nr, like)
+            | _serial_match(models.Element.cathode_nr, like)
             | (models.Element.membrane_nr.ilike(like))
             | (models.Element.remarks.ilike(like))
             | (models.Element.electrolyzer.ilike(like))
@@ -146,8 +158,8 @@ def search_all(q: str = Query(min_length=1), db: Session = Depends(get_db)):
         .limit(200)
         .all()
     )
-    anodes = db.query(models.Anode).filter(models.Anode.anode_nr.ilike(like)).limit(100).all()
-    cathodes = db.query(models.Cathode).filter(models.Cathode.cathode_nr.ilike(like)).limit(100).all()
+    anodes = db.query(models.Anode).filter(_serial_match(models.Anode.anode_nr, like)).limit(100).all()
+    cathodes = db.query(models.Cathode).filter(_serial_match(models.Cathode.cathode_nr, like)).limit(100).all()
     membranes = db.query(models.Membrane).filter(models.Membrane.membrane_nr.ilike(like)).limit(100).all()
     shutdowns = (
         db.query(models.Shutdown)
@@ -196,7 +208,7 @@ def search_by_kind(
     Typed searches from Access Suchübersicht.
     kind values mirror the web search menu buttons.
     """
-    like = f"%{q.strip()}%" if q and q.strip() and q.strip() != "*" else None
+    like = f"%{tidy(q.strip())}%" if q and q.strip() and q.strip() != "*" else None
     kind = kind.strip().lower()
 
     def elements_result(items, title: str, piece_like: str | None = None):
@@ -223,7 +235,7 @@ def search_by_kind(
         query = db.query(models.Anode)
         if like:
             query = query.filter(
-                or_(models.Anode.anode_nr.ilike(like), models.Anode.remarks.ilike(like), models.Anode.batch.ilike(like))
+                or_(_serial_match(models.Anode.anode_nr, like), models.Anode.remarks.ilike(like), models.Anode.batch.ilike(like))
             )
         rows = query.limit(limit).all()
         return {
@@ -244,7 +256,7 @@ def search_by_kind(
         if like:
             query = query.filter(
                 or_(
-                    models.Cathode.cathode_nr.ilike(like),
+                    _serial_match(models.Cathode.cathode_nr, like),
                     models.Cathode.remarks.ilike(like),
                     models.Cathode.batch.ilike(like),
                 )
@@ -384,7 +396,7 @@ def search_by_kind(
             value = getattr(el, col.key)
             if not value:
                 continue
-            seen.setdefault(str(value), []).append(el)
+            seen.setdefault(compact_nr(value) or str(value), []).append(el)
         dup_elements = []
         for value, group in seen.items():
             if len(group) > 1:

@@ -57,6 +57,7 @@ export interface TicketPerson {
   username: string;
   role: string;
   via: string | null;
+  read_at: string | null;
 }
 
 export interface TicketDetail extends TicketSummary {

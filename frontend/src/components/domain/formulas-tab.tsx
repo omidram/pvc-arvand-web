@@ -22,7 +22,7 @@ function shown(expression: string, params: FormulaParam[]) {
 }
 
 function FormulaCard({ row }: { row: FormulaRow }) {
-  const { locale } = useI18n();
+  const { locale, t } = useI18n();
   const { canEdit } = useAuth();
   const fa = locale === "fa";
   const editable = canEdit("settings");
@@ -31,6 +31,7 @@ function FormulaCard({ row }: { row: FormulaRow }) {
     Object.fromEntries(row.params.map((param) => [param.name, String(param.value)]))
   );
   const [error, setError] = useState("");
+  const [saved, setSaved] = useState(false);
 
   useEffect(() => {
     setDraft(Object.fromEntries(row.params.map((param) => [param.name, String(param.value)])));
@@ -46,16 +47,25 @@ function FormulaCard({ row }: { row: FormulaRow }) {
       }
       return formulasApi.update(row.key, params);
     },
-    onSuccess: () => {
+    onSuccess: (savedRow) => {
       setError("");
+      setSaved(true);
+      setDraft(Object.fromEntries(savedRow.params.map((param) => [param.name, String(param.value)])));
+      qc.setQueryData<FormulaRow[]>(["formulas"], (rows) => rows?.map((item) => (item.key === savedRow.key ? savedRow : item)));
       void qc.invalidateQueries({ queryKey: ["formulas"] });
     },
-    onError: (err: unknown) => setError(formulaError(err)),
+    onError: (err: unknown) => {
+      setSaved(false);
+      setError(formulaError(err));
+    },
   });
   const reset = useMutation({
     mutationFn: () => formulasApi.reset(row.key),
-    onSuccess: () => {
+    onSuccess: (savedRow) => {
       setError("");
+      setSaved(true);
+      setDraft(Object.fromEntries(savedRow.params.map((param) => [param.name, String(param.value)])));
+      qc.setQueryData<FormulaRow[]>(["formulas"], (rows) => rows?.map((item) => (item.key === savedRow.key ? savedRow : item)));
       void qc.invalidateQueries({ queryKey: ["formulas"] });
     },
     onError: (err: unknown) => setError(formulaError(err)),
@@ -86,20 +96,24 @@ function FormulaCard({ row }: { row: FormulaRow }) {
               step="any"
               disabled={!editable}
               value={draft[param.name] ?? ""}
-              onChange={(event) => setDraft((cur) => ({ ...cur, [param.name]: event.target.value }))}
+              onChange={(event) => {
+                setSaved(false);
+                setDraft((cur) => ({ ...cur, [param.name]: event.target.value }));
+              }}
               className="h-7 w-full border border-[var(--win-border-shadow)] bg-[var(--win-input)] px-1"
             />
           </label>
         ))}
       </div>
       {error ? <p className="mt-2 text-[11px] text-[var(--win-danger)]">{error}</p> : null}
+      {saved && !dirty && !save.isPending ? <p className="mt-2 text-[11px]">{t("common.saved")}</p> : null}
       {editable ? (
         <div className="mt-2 flex gap-2">
           <Button size="sm" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>
-            {fa ? "ذخیره" : "Save"}
+            {save.isPending ? t("common.saving") : t("common.save")}
           </Button>
           <Button size="sm" variant="secondary" disabled={reset.isPending} onClick={() => reset.mutate()}>
-            {fa ? "بازگشت به پیش‌فرض" : "Reset to default"}
+            {reset.isPending ? t("common.saving") : fa ? "بازگشت به پیش‌فرض" : "Reset to default"}
           </Button>
         </div>
       ) : null}

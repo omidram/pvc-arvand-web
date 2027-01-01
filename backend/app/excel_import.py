@@ -24,6 +24,7 @@ from sqlalchemy import Integer
 from sqlalchemy.orm import Session
 
 from .database import commit_db
+from .serial_codes import SERIAL_COLUMNS, tidy, tidy_serials
 
 _DROP = re.compile(r"[\s_\-./\\()\[\]{}%#:;,'\"`+]+")
 _JALALI = re.compile(
@@ -566,8 +567,10 @@ def import_excel_bytes(
             continue
         try:
             payload = write_schema.model_validate(payload_input)
-            data = payload.model_dump(exclude_unset=True)
+            data = tidy_serials(payload.model_dump(exclude_unset=True))
             pk_value = _pk_value(model, pk_field, data.get(pk_field, pk_raw))
+            if pk_field in SERIAL_COLUMNS:
+                pk_value = tidy(pk_value)
         except (ValidationError, ValueError, TypeError) as exc:
             skipped += 1
             if len(errors) < 8:

@@ -36,6 +36,7 @@ class TicketParticipant(Base):
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id"), index=True)
     added_via: Mapped[str | None] = mapped_column(String(80))  # creator | user | role name | everyone
     added_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime)  # last time this person had the conversation open
 
 
 class TicketMessage(Base):

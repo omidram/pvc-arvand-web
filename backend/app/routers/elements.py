@@ -16,6 +16,7 @@ from ..assembly_integrity import (
     close_superseded_by,
     bluestar_twin,
     find_same_installation,
+    find_stored_copy,
     is_open,
     occupant_of_cell,
     position_int,
@@ -440,7 +441,10 @@ def _installation_key(electrolyzer, position, assembly_date, anode_nr, cathode_n
         day = assembly_date.isoformat()
     else:
         day = str(assembly_date or "")[:10]
-    return (_part_key(electrolyzer), _position_key(position), day, compact_nr(anode_nr), compact_nr(cathode_nr))
+    from ..plant_topology import format_electrolyzer_name
+
+    cell = format_electrolyzer_name(electrolyzer) or _part_key(electrolyzer)
+    return (cell, _position_key(position), day, compact_nr(anode_nr), compact_nr(cathode_nr))
 
 
 def _write_electrode_coating(db: Session, model, field: str, nr, coating, index: dict[str, str] | None = None) -> None:
@@ -617,8 +621,10 @@ def _apply_assembly_import(db: Session, parsed: dict, mode: str, progress=None, 
     db.flush()
     if mode != "disassembly":
         _sync_latest_electrode_coatings(db)
-    from ..assembly_integrity import drop_repeated_open_copies
+    from ..assembly_integrity import close_stale_open_copies, drop_repeated_open_copies, merge_repeated_installations
 
+    merge_repeated_installations(db)
+    close_stale_open_copies(db)
     drop_repeated_open_copies(db)
     closed_replaced = close_all_superseded(db) if mode != "disassembly" else 0
 
@@ -980,6 +986,16 @@ def create_element(payload: schemas.ElementBase, db: Session = Depends(get_db), 
     _reject_same_installation(db, obj)
     _reject_occupied_cell(db, obj)
     _reject_duplicate_open_number(db, obj)
+    with db.no_autoflush:
+        copy = find_stored_copy(db, obj)
+    if copy is not None:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Element {copy.element_nr} is already recorded on {copy.electrolyzer or '—'} / {copy.position or '—'} "
+                f"with anode {copy.anode_nr} and cathode {copy.cathode_nr}. Open that record and edit it."
+            ),
+        )
     db.add(obj)
     _sync_saved_element(db, obj)
     db.flush()

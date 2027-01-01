@@ -61,19 +61,29 @@ def link_serial(db: Session, kind: str, raw: Any, extra: dict | None = None, ind
         return raw
     model, field = MASTERS[kind]
     key = compact_nr(raw)
+
+    def shown(value):
+        if kind not in {"anode", "cathode"}:
+            return value
+        from .serial_codes import tidy
+
+        return tidy(value)
+
     if index is not None and key and key in index:
-        return index[key]
+        return shown(index[key])
     hit = find_master(db, kind, raw)
     if hit is not None:
+        value = shown(getattr(hit, field))
         if index is not None and key:
-            index[key] = getattr(hit, field)
-        return getattr(hit, field)
+            index[key] = value
+        return value
     if is_junk_serial(raw):
         return raw  # kept as typed; never becomes a master row
     ensure_indexed(db, model, field, raw, index, extra=extra)
     if index is not None and key and key in index:
-        return index[key]
-    return str(raw).strip()[:50]
+        return shown(index[key])
+    stored = shown(str(raw).strip()[:50])
+    return stored[:50] if isinstance(stored, str) else stored
 
 
 def serial_hook(kind: str, attr: str) -> Callable[[Session, Any], None]:

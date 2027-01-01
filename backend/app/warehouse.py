@@ -154,7 +154,9 @@ def ensure_indexed(db: Session, model, field: str, raw, index: dict[str, str] | 
         if index is not None:
             index[key] = getattr(hit, field)
         return 0
-    stored = text[:50]
+    from .serial_codes import tidy
+
+    stored = str(tidy(text) if field in {"anode_nr", "cathode_nr"} else text)[:50]
     kwargs = {field: stored}
     if extra:
         for name, value in extra.items():

@@ -16,6 +16,7 @@ import { DateInput } from "@/components/ui/date-input";
 import { useElectrolyzerNames } from "@/components/ui/electrolyzer-combo";
 import { appAlert } from "@/lib/dialog";
 import { GlobalSearchPanel } from "@/components/domain/global-search-panel";
+import { ElectrodeLocations } from "@/components/domain/electrode-locations";
 
 type SearchKind =
   | "element"
@@ -205,6 +206,10 @@ export default function SearchPage() {
           </div>
         ))}
       </div>
+
+      {kindQuery?.q && (kindQuery.kind === "anode" || kindQuery.kind === "cathode" || kindQuery.kind === "element") ? (
+        <ElectrodeLocations q={kindQuery.q} />
+      ) : null}
 
       {kindResult.isLoading && <LoadingState />}
       {kindResult.isError && <ErrorState message={(kindResult.error as Error).message} />}

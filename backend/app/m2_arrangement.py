@@ -439,3 +439,20 @@ def install_m2_sheet(db: Session, *, day: date | None = None) -> int:
 
 
 install_bluestar_sheets = install_m2_sheet
+
+SHEETS_KEY = "l2_m2_sheets"
+
+
+def install_sheets_once(db: Session) -> int:
+    """The handwritten sheets are typed in once. Afterwards the plant's own changes to those cells stand.
+
+    Run on every restart, a cell the plant had taken out was entered again as a new element.
+    """
+    from .assembly_integrity import elements_on_electrolyzer
+
+    if db.get(models.AppOnce, SHEETS_KEY) is not None:
+        return 0
+    installed = any(elements_on_electrolyzer(db, name) for name in ("L2", "M2"))
+    added = 0 if installed else install_m2_sheet(db)
+    db.add(models.AppOnce(key=SHEETS_KEY, note=f"added {added}"))
+    return added

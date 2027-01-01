@@ -439,9 +439,10 @@ function ShutdownListForm({
   const pageCount = Math.max(1, Math.ceil(listed.length / pageSize));
   const safePage = Math.min(page, pageCount - 1);
   const pageRows = listed.length > pageSize ? listed.slice(safePage * pageSize, safePage * pageSize + pageSize) : listed;
+  // Saving or deleting a row keeps the page. Only a new search, period, filter or sort starts over.
   useEffect(() => {
     setPage(0);
-  }, [query, from, to, listed.length]);
+  }, [query, from, to, sheet.filters, sheet.valueFilters, mainSort.sort]);
   const totalMins = listed.reduce((sum, r) => sum + (durationMinutes(r) ?? 0), 0);
   const totalHm = `${Math.floor(totalMins / 60)}:${String(totalMins % 60).padStart(2, "0")}`;
 
@@ -1117,7 +1118,7 @@ function ShutdownListForm({
       </div>
       {listed.length > pageSize ? (
         <div className="datasheet-pager">
-          <button type="button" className="access-nav-btn" disabled={safePage <= 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>
+          <button type="button" className="access-nav-btn" disabled={safePage <= 0} onClick={() => setPage(Math.max(0, safePage - 1))}>
             {t("access.sheetPrev")}
           </button>
           <span className="text-[11px]">{t("access.sheetPage", { page: safePage + 1, pages: pageCount })}</span>
@@ -1125,7 +1126,7 @@ function ShutdownListForm({
             type="button"
             className="access-nav-btn"
             disabled={safePage >= pageCount - 1}
-            onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
+            onClick={() => setPage(Math.min(pageCount - 1, safePage + 1))}
           >
             {t("access.sheetNext")}
           </button>

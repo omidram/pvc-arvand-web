@@ -275,9 +275,25 @@ def _people(db: Session, ticket_id: int) -> list[dict[str, Any]]:
         .all()
     )
     return [
-        {"id": u.id, "name": _display(u), "username": u.username, "role": _role_label(db, u), "via": p.added_via}
+        {
+            "id": u.id,
+            "name": _display(u),
+            "username": u.username,
+            "role": _role_label(db, u),
+            "via": p.added_via,
+            "read_at": _iso(p.read_at),
+        }
         for p, u in rows
     ]
+
+
+def _mark_seen(db: Session, ticket: Ticket, user_id: int) -> bool:
+    """Remember that this participant has the conversation open. Writes only when something is new."""
+    me = db.query(TicketParticipant).filter(TicketParticipant.ticket_id == ticket.id, TicketParticipant.user_id == user_id).first()
+    if me is None or (me.read_at and ticket.last_message_at and me.read_at >= ticket.last_message_at):
+        return False
+    me.read_at = _now()
+    return True
 
 
 def _summary(db: Session, t: Ticket, user: models.User, unread_by_ticket: dict[int, int]) -> dict[str, Any]:
@@ -541,7 +557,8 @@ def get_ticket(ticket_id: int, db: Session = Depends(get_db), user: models.User 
     files: dict[int, list[TicketAttachment]] = {}
     for f in db.query(TicketAttachment).filter(TicketAttachment.ticket_id == ticket.id).order_by(TicketAttachment.id.asc()).all():
         files.setdefault(f.message_id, []).append(f)
-    if _mark_read(db, user, ticket_id=ticket.id):
+    cleared = _mark_read(db, user, ticket_id=ticket.id)
+    if _mark_seen(db, ticket, user.id) or cleared:
         db.commit()
     summary = _summary(db, ticket, user, {})
     summary["unread"] = 0
@@ -587,6 +604,10 @@ def add_message(
     db.flush()
     _save_files(db, ticket, message, files, user)
     ticket.last_message_at = now
+    # Whoever writes an answer has read what came before it.
+    db.query(TicketParticipant).filter(
+        TicketParticipant.ticket_id == ticket.id, TicketParticipant.user_id == user.id
+    ).update({TicketParticipant.read_at: now}, synchronize_session=False)
     if ticket.status == "closed":
         ticket.status = "open"
         ticket.closed_at = None

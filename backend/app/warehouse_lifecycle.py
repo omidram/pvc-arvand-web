@@ -8,6 +8,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from . import models
+from .serial_codes import tidy
 from .warehouse import compact_nr, ensure_indexed, load_compact_index
 
 LIFECYCLE_STATUSES = (
@@ -102,7 +103,7 @@ def upsert_state(
     if row is None:
         row = models.WhElementState(
             element_kind=kind,
-            serial=serial.strip()[:50],
+            serial=str(tidy(serial.strip()) if kind in {"anode", "cathode"} else serial.strip())[:50],
             lifecycle_status=lifecycle_status,
             company_id=company_id,
             coating_status=coating_status,

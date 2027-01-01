@@ -106,15 +106,25 @@ export function DatasheetPane<T extends object>({
     return next;
   }, [rows, columns, query, filters, valueFilters, sortKey, sortDir, revealQuery, revealField, keyField]);
 
+  // A new search, filter or sort starts at page 1. A save, delete or refresh keeps the page.
+  const jumpedTo = useRef<string | null>(null);
+  useEffect(() => {
+    jumpedTo.current = null;
+    setPage(0);
+  }, [query, filters, valueFilters, sortKey, sortDir]);
+
   useEffect(() => {
     if (selectedKey == null) {
-      setPage(0);
+      jumpedTo.current = null;
       return;
     }
+    if (jumpedTo.current === String(selectedKey)) return;
     const idx = shown.findIndex(
       (row) => String((row as Record<string, unknown>)[keyField as string]) === String(selectedKey)
     );
-    setPage(idx < 0 ? 0 : Math.floor(idx / PAGE_SIZE));
+    if (idx < 0) return;
+    jumpedTo.current = String(selectedKey);
+    setPage(Math.floor(idx / PAGE_SIZE));
   }, [shown, selectedKey, keyField]);
 
   const pageCount = Math.max(1, Math.ceil(shown.length / PAGE_SIZE));
@@ -205,7 +215,7 @@ export function DatasheetPane<T extends object>({
       </div>
       {shown.length > PAGE_SIZE ? (
         <div className="datasheet-pager">
-          <button type="button" className="access-nav-btn" disabled={safePage <= 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>
+          <button type="button" className="access-nav-btn" disabled={safePage <= 0} onClick={() => setPage(Math.max(0, safePage - 1))}>
             {t("access.sheetPrev")}
           </button>
           <span className="text-[11px]">{t("access.sheetPage", { page: safePage + 1, pages: pageCount })}</span>
@@ -213,7 +223,7 @@ export function DatasheetPane<T extends object>({
             type="button"
             className="access-nav-btn"
             disabled={safePage >= pageCount - 1}
-            onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
+            onClick={() => setPage(Math.min(pageCount - 1, safePage + 1))}
           >
             {t("access.sheetNext")}
           </button>

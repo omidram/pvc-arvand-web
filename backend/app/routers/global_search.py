@@ -10,12 +10,14 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import String, Text, or_
+from sqlalchemy import String, Text, func, or_
 from sqlalchemy.orm import Session
 
 from .. import models, workflow_models as wf
 from ..auth import get_current_user, user_permission_map
 from ..database import get_db
+from ..electrode_locator import locate
+from ..serial_codes import tidy
 
 router = APIRouter(prefix="/search", tags=["search"])
 
@@ -90,6 +92,12 @@ class _Safe(dict):
         return ""
 
 
+@router.get("/locate")
+def locate_electrode(q: str = Query(..., min_length=3, max_length=100), db: Session = Depends(get_db)):
+    """Where an anode or cathode is now: element, cartable, stock, coater or waiting for segregation."""
+    return locate(db, q)
+
+
 @router.get("/global")
 def global_search(
     q: str = Query(..., min_length=2, max_length=100),
@@ -102,6 +110,7 @@ def global_search(
         raise HTTPException(400, "Type at least 2 characters")
     levels = user_permission_map(db, user)
     variants = _variants(text)
+    variants += [code for code in {tidy(v) for v in variants} if code not in variants]
     groups: list[dict[str, Any]] = []
     total = 0
     for entity in ENTITIES:
@@ -112,6 +121,15 @@ def global_search(
         if not cols:
             continue
         cond = or_(*[col.ilike(f"%{v}%") for col in cols for v in variants])
+        compact = "".join(text.split()).upper()
+        if compact and any(ch.isdigit() for ch in compact):
+            serial_cols = [
+                col
+                for col in cols
+                if col.key in {"anode_nr", "cathode_nr", "serial", "serial_nr", "pair_serial_nr", "electrode_nr_anode", "electrode_nr_cathode"}
+            ]
+            if serial_cols:
+                cond = or_(cond, *[func.upper(func.replace(col, " ", "")).like(f"%{compact}%") for col in serial_cols])
         try:
             count = db.query(model).filter(cond).count()
             if not count:

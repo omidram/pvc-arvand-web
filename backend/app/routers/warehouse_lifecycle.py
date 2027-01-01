@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from .. import models
 from ..auth import require_any_form_access
 from ..database import get_db
+from ..serial_codes import tidy
 from ..warehouse_lifecycle import (
     LIFECYCLE_STATUSES,
     company_history,
@@ -593,11 +594,11 @@ def create_decommission(body: DecommissionIn, db: Session = Depends(get_db), _: 
     )
     db.add(row)
     if body.element_kind == "anode":
-        master = db.get(models.Anode, body.serial.strip()[:50])
+        master = db.get(models.Anode, tidy(body.serial.strip()[:50]))
         if master:
             master.decommission_date = _stamp(body.decommission_date)
     else:
-        master = db.get(models.Cathode, body.serial.strip()[:50])
+        master = db.get(models.Cathode, tidy(body.serial.strip()[:50]))
         if master:
             master.decommission_date = _stamp(body.decommission_date)
     upsert_state(

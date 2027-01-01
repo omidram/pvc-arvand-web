@@ -662,7 +662,25 @@ export interface GlobalSearchResult {
   groups: GlobalSearchGroup[];
 }
 
+export type ElectrodeLocation = {
+  kind: "anode" | "cathode";
+  kind_fa: string;
+  kind_en: string;
+  serial: string;
+  place: string;
+  title_fa: string;
+  title_en: string;
+  owner_fa: string | null;
+  owner_en: string | null;
+  href: string | null;
+  lines: { fa: string; en: string; value: string | null; value_en?: string; date: string | null }[];
+  warnings: { fa: string; en: string }[];
+  history: { element: string; assembly: string | null; disassembly: string | null }[];
+};
+
 export const searchApi = {
+  locate: async (q: string): Promise<{ total: number; items: ElectrodeLocation[] }> =>
+    (await apiClient.get("/search/locate", { params: { q } })).data,
   global: async (q: string): Promise<GlobalSearchResult> => (await apiClient.get("/search/global", { params: { q } })).data,
   all: async (q: string): Promise<T.SearchResults> => (await apiClient.get("/search", { params: { q } })).data,
   byDate: async (field: string, date: string): Promise<Record<string, unknown>[]> =>

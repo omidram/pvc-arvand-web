@@ -223,7 +223,8 @@ function SystemLine({ m }: { m: TicketThreadMessage }) {
 }
 
 function Thread({ id, onDeleted }: { id: number; onDeleted: () => void }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const fa = locale === "fa";
   const { user, isAdmin } = useAuth();
   const qc = useQueryClient();
   const [addOpen, setAddOpen] = useState(false);
@@ -306,11 +307,21 @@ function Thread({ id, onDeleted }: { id: number; onDeleted: () => void }) {
 
       <div className="tk-people-line">
         <Users size={14} />
-        {data.people_detail.map((p) => (
-          <span key={p.id} className="tk-who" title={p.username}>
-            {p.name} <RoleBadge role={p.role} />
-          </span>
-        ))}
+        {data.people_detail.map((p) => {
+          const upToDate = !!p.read_at && p.read_at >= (data.last_message_at ?? "");
+          return (
+            <span key={p.id} className="tk-who" title={p.username}>
+              {p.name} <RoleBadge role={p.role} />
+              <span className="tk-meta">
+                {p.read_at
+                  ? `${upToDate ? "✓✓" : "✓"} ${fa ? "خوانده" : "read"} ${formatDateTime(p.read_at)}`
+                  : fa
+                    ? "هنوز نخوانده"
+                    : "not read yet"}
+              </span>
+            </span>
+          );
+        })}
       </div>
 
       <div className="tk-messages">
@@ -333,6 +344,13 @@ function Thread({ id, onDeleted }: { id: number; onDeleted: () => void }) {
                   ))}
                 </div>
               ) : null}
+              <div className="tk-meta">
+                {fa ? "خوانده‌شده توسط: " : "Read by: "}
+                {data.people_detail
+                  .filter((p) => p.id !== m.sender_id && !!p.read_at && p.read_at >= (m.created_at ?? ""))
+                  .map((p) => p.name)
+                  .join(fa ? "، " : ", ") || (fa ? "هنوز هیچ‌کس" : "nobody yet")}
+              </div>
             </article>
           )
         )}

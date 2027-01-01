@@ -7,6 +7,7 @@ import { Search as SearchIcon } from "lucide-react";
 import { searchApi } from "@/lib/endpoints";
 import { ErrorState, LoadingState } from "@/components/ui/spinner";
 import { useI18n } from "@/lib/i18n/context";
+import { ElectrodeLocations } from "@/components/domain/electrode-locations";
 
 /** One box that searches every table of the program (Settings of access are respected by the server). */
 export function GlobalSearchPanel() {
@@ -40,6 +41,7 @@ export function GlobalSearchPanel() {
           {fa("جستجوی سراسری", "Global search")}
         </button>
       </div>
+      <ElectrodeLocations q={submitted} />
       {result.isLoading ? <LoadingState /> : null}
       {result.isError ? <ErrorState message={(result.error as Error).message} /> : null}
       {result.data ? (

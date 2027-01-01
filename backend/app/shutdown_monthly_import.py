@@ -296,6 +296,105 @@ def repair_shutdown_dates(db: Session) -> dict[str, int]:
     return {"removed": removed, "converted": converted}
 
 
+BUNDLED_LOG_KEY = "bundled_train_shutdowns"
+_TWIN_WINDOW = timedelta(minutes=30)
+
+
+def _train_log_rows(source: str | Path | bytes) -> list[tuple[str, datetime, str | None]]:
+    """(part, shutdown time, cause) for every row of the two-train log."""
+    book = _open_workbook(source)
+    found: list[tuple[str, datetime, str | None]] = []
+    try:
+        sheet = book.worksheets[0]
+        header_at = None
+        columns = None
+        for index, row in enumerate(sheet.iter_rows(max_row=3, values_only=True)):
+            columns = _train_columns(list(row))
+            if columns is not None:
+                header_at = index
+                break
+        if header_at is None or columns is None:
+            return found
+
+        def take(row, name: str):
+            pos = columns[name]
+            return row[pos] if 0 <= pos < len(row) else None
+
+        for row in sheet.iter_rows(min_row=header_at + 2, values_only=True):
+            part = _train_part(take(row, "train"))
+            started = _stamp(take(row, "shut_date"), take(row, "shut_time"))
+            if part and started is not None:
+                found.append((part, started, _text(take(row, "cause"))))
+    finally:
+        book.close()
+    return found
+
+
+def _classified(row: models.Shutdown) -> bool:
+    return any((value or "").strip() for value in (row.shutdown_type, row.code, row.category))
+
+
+def drop_unfilled_log_twins(db: Session, source: str | Path | bytes) -> int:
+    """Remove a blank bundled-log row that sits beside the same trip filled in by the plant.
+
+    Only a row still exactly as the log wrote it is removed, and only when another row of
+    the same train, started within half an hour, carries the type, code or category.
+    """
+    logged = {(part, started): cause or "" for part, started, cause in _train_log_rows(source)}
+    rows = [row for row in db.query(models.Shutdown).all() if row.shutdown_time]
+    by_part: dict[str, list[models.Shutdown]] = {}
+    for row in rows:
+        by_part.setdefault((row.plant_part or "").strip(), []).append(row)
+    removed = 0
+    for row in rows:
+        part = (row.plant_part or "").strip()
+        cause = logged.get((part, row.shutdown_time))
+        if cause is None or _classified(row):
+            continue
+        if (row.cause or "").strip() != cause or (row.remarks or "").strip() not in {"", cause}:
+            continue
+        twin = next(
+            (
+                other
+                for other in by_part.get(part, [])
+                if other.nr != row.nr
+                and _classified(other)
+                and abs(other.shutdown_time - row.shutdown_time) <= _TWIN_WINDOW
+                and (
+                    other.startup_time is None
+                    or row.startup_time is None
+                    or abs(other.startup_time - row.startup_time) <= _TWIN_WINDOW
+                )
+            ),
+            None,
+        )
+        if twin is not None:
+            db.delete(row)
+            removed += 1
+    return removed
+
+
+def load_bundled_train_log(db: Session, source: str | Path) -> dict:
+    """Load the log that ships with the program once. Later edits and deletions are final.
+
+    It used to run on every restart, so a deleted row, or one whose time was corrected,
+    came back with a new number.
+    """
+    if db.get(models.AppOnce, BUNDLED_LOG_KEY) is not None:
+        return {"ran": False, "created": 0, "removed": 0}
+    loaded = (
+        db.query(models.Shutdown.nr).filter(models.Shutdown.plant_part.in_(("Train1", "Train2"))).first() is not None
+    )
+    created = removed = 0
+    if loaded:
+        removed = drop_unfilled_log_twins(db, source)
+    else:
+        created = import_train_shutdown_workbook(db, source)["created"]
+    db.add(models.AppOnce(key=BUNDLED_LOG_KEY, note=f"created {created}, removed {removed}"))
+    db.commit()
+    return {"ran": True, "created": created, "removed": removed}
+
+
 def import_train_shutdown_workbook(db: Session, source: str | Path | bytes) -> dict:
     """Both trains' shutdown log: Jalali date plus the clock, including minutes."""
     book = _open_workbook(source)

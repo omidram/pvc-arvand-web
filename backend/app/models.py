@@ -865,6 +865,15 @@ class ShutdownCause(Base):
     category: Mapped[str | None] = mapped_column(String(100))
 
 
+class AppOnce(Base):
+    """A one-time load or repair that has already run. It must not run again on the next restart."""
+
+    __tablename__ = "app_once"
+    key: Mapped[str] = mapped_column(String(80), primary_key=True)
+    note: Mapped[str | None] = mapped_column(Text)
+    done_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
 class Shutdown(Base):
     __tablename__ = "shutdowns"  # was: tblAbschaltungen
     nr: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)

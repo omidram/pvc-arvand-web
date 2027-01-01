@@ -68,6 +68,10 @@ from .routers import (
 
 Base.metadata.create_all(bind=engine)
 
+from .serial_codes import register as register_serial_codes
+
+register_serial_codes()
+
 from .table_files import register_builtin
 
 register_builtin()
@@ -330,6 +334,27 @@ _ensure_inspection_decision_column()
 _ensure_cathodic_ce_columns()
 _ensure_workflow_redesign()
 _ensure_disassembly_inspection_codes()
+
+
+def _ensure_ticket_read_column() -> None:
+    """Tickets show who has read them. Earlier opens are taken from the notifications they cleared."""
+    try:
+        present = {col["name"] for col in inspect(engine).get_columns("ticket_participants")}
+    except Exception:
+        return
+    if "read_at" in present:
+        return
+    with engine.begin() as conn:
+        conn.execute(text("ALTER TABLE ticket_participants ADD COLUMN read_at DATETIME"))
+        conn.execute(
+            text(
+                "UPDATE ticket_participants SET read_at = (SELECT MAX(n.read_at) FROM ticket_notifications n "
+                "WHERE n.ticket_id = ticket_participants.ticket_id AND n.user_id = ticket_participants.user_id)"
+            )
+        )
+
+
+_ensure_ticket_read_column()
 
 
 def _ensure_element_remark_columns() -> None:
@@ -627,17 +652,19 @@ _drop_offline_electrolyzer_samples()
 
 
 def _repair_shutdown_history() -> None:
-    """Drop Excel epoch dates (shown as 1278) and load the two-train shutdown log with its minutes."""
+    """Drop Excel epoch dates (shown as 1278) and load the two-train shutdown log once."""
     from pathlib import Path
 
-    from .shutdown_monthly_import import import_train_shutdown_workbook, repair_shutdown_dates
+    from .shutdown_monthly_import import load_bundled_train_log, repair_shutdown_dates
 
     db = SessionLocal()
     try:
         repair_shutdown_dates(db)
         workbook = Path(__file__).resolve().parent / "data" / "train_shutdowns.xlsx"
         if workbook.is_file():
-            import_train_shutdown_workbook(db, workbook)
+            result = load_bundled_train_log(db, workbook)
+            if result["removed"] or result["created"]:
+                print(f"Train shutdown log: added {result['created']}, removed {result['removed']} blank repeats")
     except Exception as exc:
         db.rollback()
         print(f"Could not repair shutdown dates: {exc}")
@@ -863,18 +890,34 @@ def _start_schedulers() -> None:
     import logging
 
     from .database import SessionLocal
-    from .m2_arrangement import install_m2_sheet
+    from .m2_arrangement import install_sheets_once
+    from .serial_codes import normalize_stored_serials
 
     db = SessionLocal()
     try:
-        added = install_m2_sheet(db)
+        tidied = normalize_stored_serials(db)
+        db.commit()
+        if tidied["records_merged"] or tidied["values_rewritten"]:
+            logging.getLogger("uvicorn.error").info(
+                "Anode/cathode codes without spaces: merged %s records, rewrote %s values",
+                tidied["records_merged"],
+                tidied["values_rewritten"],
+            )
+    except Exception:
+        db.rollback()
+        logging.getLogger("uvicorn.error").exception("Anode/cathode code cleanup failed")
+    finally:
+        db.close()
+
+    db = SessionLocal()
+    try:
+        added = install_sheets_once(db)
         from .bluestar_pieces import ensure_bluestar_pieces
 
         linked = ensure_bluestar_pieces(db)
-        if db.new or db.dirty or db.deleted:
-            db.commit()
-            if added or linked:
-                logging.getLogger("uvicorn.error").info("Installed %s L2/M2 cells and linked %s Blue Star pieces", added, linked)
+        db.commit()
+        if added or linked:
+            logging.getLogger("uvicorn.error").info("Installed %s L2/M2 cells and linked %s Blue Star pieces", added, linked)
     except Exception:
         db.rollback()
         logging.getLogger("uvicorn.error").exception("M2 sheet install failed")

@@ -10,6 +10,7 @@ from .auth import require_admin
 from .database import get_db
 from .excel_import import import_excel_bytes
 from .import_jobs import spawn_import
+from .serial_codes import tidy_serials
 from .export_utils import ExportFilters, build_export_meta, export_pdf, export_xlsx, rows_to_dicts
 
 
@@ -190,7 +191,7 @@ def build_crud_router(
 
     @router.post("", response_model=read_schema, status_code=201)
     def create_item(payload: write_schema, db: Session = Depends(get_db)):
-        data = payload.model_dump()
+        data = tidy_serials(payload.model_dump())
         _check_required(data)
         if unique_compact:
             # "UA 123" and "ua123" are the same part: never create it twice.
@@ -222,7 +223,7 @@ def build_crud_router(
         obj = _resolve(item_id, db)
         if not obj:
             raise HTTPException(status_code=404, detail="Not found")
-        data = payload.model_dump(exclude_unset=True)
+        data = tidy_serials(payload.model_dump(exclude_unset=True))
         _check_required(data, obj)
         old_pk = getattr(obj, pk_field)
         new_pk = None

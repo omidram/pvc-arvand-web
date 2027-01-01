@@ -33,11 +33,47 @@ type FormulaMap = Record<string, Record<string, number>>;
 
 const FormulaContext = createContext<FormulaMap>({});
 
+const FORMULA_TIMEOUT = 180_000;
+
+function sameNumbers(row: FormulaRow, params: Record<string, number>): boolean {
+  return row.params.every((param) => {
+    if (!(param.name in params)) return true;
+    const want = params[param.name];
+    return Math.abs(param.value - want) <= 1e-9 * Math.max(1, Math.abs(want));
+  });
+}
+
+/** If the save reached the server but the reply did not, the stored numbers still count as saved. */
+async function confirmSaved(key: string, params: Record<string, number> | null, err: unknown): Promise<FormulaRow> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const rows = await formulasApi.list();
+      const row = rows.find((item) => item.key === key);
+      if (row && (params ? sameNumbers(row, params) : row.params.every((param) => param.value === param.default))) return row;
+    } catch {
+      /* the original failure is the one to show */
+    }
+    if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 1500));
+  }
+  throw err;
+}
+
 export const formulasApi = {
-  list: async (): Promise<FormulaRow[]> => (await apiClient.get("/formulas")).data,
-  update: async (key: string, params: Record<string, number>): Promise<FormulaRow> =>
-    (await apiClient.put(`/formulas/${key}`, { params })).data,
-  reset: async (key: string): Promise<FormulaRow> => (await apiClient.post(`/formulas/${key}/reset`)).data,
+  list: async (): Promise<FormulaRow[]> => (await apiClient.get("/formulas", { timeout: FORMULA_TIMEOUT })).data,
+  update: async (key: string, params: Record<string, number>): Promise<FormulaRow> => {
+    try {
+      return (await apiClient.put(`/formulas/${key}`, { params }, { timeout: FORMULA_TIMEOUT })).data;
+    } catch (err) {
+      return confirmSaved(key, params, err);
+    }
+  },
+  reset: async (key: string): Promise<FormulaRow> => {
+    try {
+      return (await apiClient.post(`/formulas/${key}/reset`, undefined, { timeout: FORMULA_TIMEOUT })).data;
+    } catch (err) {
+      return confirmSaved(key, null, err);
+    }
+  },
 };
 
 /** A calculation number from Settings → Formulas, or the built-in fallback until that loads. */

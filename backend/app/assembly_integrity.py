@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 
 from . import models
 from .plant_topology import format_electrolyzer_name, is_bluestar_name
-from .calculations import disassembly_day_allowed
+from .calculations import disassembly_day_allowed, life_date_order_error
 from .warehouse import compact_nr, dol_for_element, load_shutdown_windows
 
 _NOT_A_PART = re.compile(r"\d")
@@ -384,26 +384,161 @@ def find_same_installation(db: Session, probe: models.Element, exclude_id: int |
     return None
 
 
+def _stored_installation(row: models.Element) -> tuple | None:
+    """Number, cell, assembly day and parts: the facts two copies of one installation share."""
+    number = compact_nr(row.element_nr)
+    anode, cathode = compact_nr(row.anode_nr), compact_nr(row.cathode_nr)
+    assembled = _day(row.assembly_date) or _day(row.commissioning_date)
+    if not number or not (anode or cathode) or not assembled:
+        return None
+    name = format_electrolyzer_name(row.electrolyzer) or _text(row.electrolyzer)
+    position = position_int(row.position)
+    return (number, name, position if position is not None else _text(row.position), assembled, anode, cathode)
+
+
+def _keeper_rank(row: models.Element) -> tuple:
+    return (0 if str(row.group_nr or "").strip() else 1, -_filled(row), row.id or 0)
+
+
 def find_duplicate_groups(rows: list[models.Element]) -> list[list[models.Element]]:
-    """Rows that are the same installation (cell, assembly date, anode, cathode) and carry
-    the same data - the second copy adds nothing."""
-    groups: dict[tuple, list[models.Element]] = defaultdict(list)
+    """One installation stored more than once, the row to keep first.
+
+    The copies may differ in group, coating, remarks or in how far the life has got
+    (one already disassembled, the other still commissioned). A cell moved somewhere
+    else, or put back on a later day, has another cell or commissioning date and stays.
+    """
+    buckets: dict[tuple, list[models.Element]] = defaultdict(list)
     for row in rows:
-        signature = installation_signature(row)
-        if signature[0] and signature[1] is not None:
-            groups[signature].append(row)
-    out = []
-    for members in groups.values():
+        key = _stored_installation(row)
+        if key is not None:
+            buckets[key].append(row)
+    out: list[list[models.Element]] = []
+    for members in buckets.values():
         if len(members) < 2:
             continue
-        # only drop copies that are identical in every stored value
-        keep = members[0]
-        same = [keep] + [
-            r for r in members[1:] if all(getattr(r, name) == getattr(keep, name) for name in _COMPARED)
-        ]
-        if len(same) > 1:
-            out.append(same)
+        dated: dict[date, list[models.Element]] = defaultdict(list)
+        undated: list[models.Element] = []
+        for row in members:
+            day = _day(row.commissioning_date)
+            (dated[day] if day else undated).append(row)
+        clusters = list(dated.values())
+        if len(clusters) == 1:
+            clusters[0].extend(undated)
+        elif not clusters:
+            clusters = [undated]
+        for cluster in clusters:
+            if len(cluster) > 1:
+                out.append(sorted(cluster, key=_keeper_rank))
     return out
+
+
+def find_stored_copy(db: Session, probe: models.Element) -> models.Element | None:
+    """A saved row that already records this installation, whether it is still in service or not."""
+    key = _stored_installation(probe)
+    if key is None:
+        return None
+    rows = (
+        db.query(models.Element)
+        .filter(func.upper(func.replace(models.Element.element_nr, " ", "")) == key[0])
+        .all()
+    )
+    day = _day(probe.commissioning_date)
+    for row in rows:
+        if row is probe or (probe.id is not None and row.id == probe.id):
+            continue
+        other = _day(row.commissioning_date)
+        if _stored_installation(row) == key and (day is None or other is None or day == other):
+            return row
+    return None
+
+
+def _absorb(db: Session, stay: models.Element, extra: models.Element, windows=None) -> None:
+    """Move everything the extra copy knows onto the row that stays, then remove the copy."""
+    from .bluestar_pieces import detach_element
+    from .workflow_models import WfAssembleRequest, WfCellRequest, WfInspectionRequest, WfWorkOrder
+
+    changed_life = False
+    for name in _COMPARED:
+        if name == "dol_days" or str(getattr(stay, name) or "").strip():
+            continue
+        value = getattr(extra, name)
+        if not str(value or "").strip():
+            continue
+        before = getattr(stay, name)
+        setattr(stay, name, value)
+        if name.endswith("_date"):
+            if life_date_order_error(
+                stay.assembly_date, stay.commissioning_date, stay.decommissioning_date, stay.disassembly_date
+            ):
+                setattr(stay, name, before)
+                continue
+            changed_life = True
+    if changed_life or stay.dol_days is None:
+        if changed_life and windows is None:
+            windows = load_shutdown_windows(db)
+        stay.dol_days = dol_for_element(stay, windows) if changed_life else extra.dol_days
+    for model in (WfAssembleRequest, WfCellRequest, WfInspectionRequest, WfWorkOrder):
+        db.query(model).filter(model.element_id == extra.id).update(
+            {model.element_id: stay.id}, synchronize_session=False
+        )
+    detach_element(db, extra.id)
+    db.delete(extra)
+
+
+def _where(row: models.Element) -> str:
+    cell = "-".join(str(part) for part in (row.electrolyzer, row.position) if part)
+    return f"{row.element_nr} {cell or 'shop'}"
+
+
+def merge_repeated_installations(db: Session) -> list[str]:
+    """Fold every second copy of an installation into one row. Returns what was merged."""
+    rows = db.query(models.Element).order_by(models.Element.id.asc()).all()
+    merged: list[str] = []
+    for group in find_duplicate_groups(rows):
+        stay = group[0]
+        for extra in group[1:]:
+            merged.append(f"{_where(stay)}: kept row {stay.id}, merged row {extra.id}")
+            _absorb(db, stay, extra)
+    if merged:
+        db.flush()
+    return merged
+
+
+def close_stale_open_copies(db: Session) -> list[str]:
+    """A build already disassembled cannot still be in service on an older row of the same build."""
+    builds: dict[tuple, list[models.Element]] = defaultdict(list)
+    for row in db.query(models.Element).all():
+        number = compact_nr(row.element_nr)
+        anode, cathode = compact_nr(row.anode_nr), compact_nr(row.cathode_nr)
+        assembled = _day(row.assembly_date) or _day(row.commissioning_date)
+        if number and (anode or cathode) and assembled:
+            builds[(number, anode, cathode, assembled)].append(row)
+    closed: list[str] = []
+    windows = None
+    for members in builds.values():
+        ended = [row for row in members if _day(row.disassembly_date)]
+        if not ended:
+            continue
+        for row in members:
+            if not is_open(row):
+                continue
+            started = _day(row.commissioning_date) or _day(row.assembly_date)
+            days = sorted(
+                _day(other.disassembly_date)
+                for other in ended
+                if not bluestar_twin(row, other) and started <= _day(other.disassembly_date)
+            )
+            if not days or not disassembly_day_allowed(row, days[0]):
+                continue
+            if windows is None:
+                windows = load_shutdown_windows(db)
+            row.disassembly_date = days[0]
+            row.decommissioning_date = days[0]
+            row.dol_days = dol_for_element(row, windows)
+            closed.append(f"{_where(row)}: closed row {row.id} on {days[0].isoformat()}")
+    if closed:
+        db.flush()
+    return closed
 
 
 def _iso(value) -> str | None:
@@ -544,11 +679,19 @@ def _apply_selected(db: Session, selection: dict, plan: dict | None = None) -> d
 
     rows = db.query(models.Element).filter(models.Element.id.in_(delete_ids)).all() if delete_ids else []
     by_id = {row.id: row for row in rows}
+    copies = {element_id: group for group in plan["duplicates"] for element_id in group}
     skipped: list[str] = []
     removed = 0
     for element_id in delete_ids:
         row = by_id.get(element_id)
         if row is None:
+            continue
+        # A ticked copy of a row that stays hands its data and requests over first.
+        stay_id = next((other for other in copies.get(element_id, []) if other not in delete_ids), None)
+        stay = db.get(models.Element, stay_id) if stay_id is not None else None
+        if stay is not None:
+            _absorb(db, stay, row)
+            removed += 1
             continue
         try:
             reason = element_delete_blocked(db, row.element_nr)
@@ -595,15 +738,15 @@ def _apply_selected(db: Session, selection: dict, plan: dict | None = None) -> d
 
 
 def _apply_once(db: Session, plan: dict) -> dict:
-    drop_ids = [element_id for group in plan["duplicates"] for element_id in group[1:]]
     removed = 0
-    for start in range(0, len(drop_ids), 500):
-        chunk = drop_ids[start : start + 500]
-        removed += (
-            db.query(models.Element)
-            .filter(models.Element.id.in_(chunk))
-            .delete(synchronize_session=False)
-        )
+    for group in plan["duplicates"]:
+        stay = db.get(models.Element, group[0])
+        for element_id in group[1:]:
+            extra = db.get(models.Element, element_id)
+            if stay is not None and extra is not None:
+                _absorb(db, stay, extra)
+                removed += 1
+    db.flush()
 
     by_id = {row.id: row for row in db.query(models.Element).all()}
     closed = 0
